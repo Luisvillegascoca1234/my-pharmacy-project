@@ -4,6 +4,8 @@ Aplicación para la operación de una farmacia de una sola sucursal: catálogo f
 
 > Los datos incluidos para desarrollo son simulados. No son válidos para uso sanitario, clínico ni regulatorio.
 
+[Lineamientos de la farmacia](docs/lineamientos-app-farmacia.md) · [Manual operativo](docs-app/content/docs/index.mdx) · [Decisiones pendientes](TODO.md)
+
 ## Requisitos
 
 - Windows con PowerShell.

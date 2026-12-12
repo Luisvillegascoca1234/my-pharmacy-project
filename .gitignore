@@ -185,3 +185,10 @@ $RECYCLE.BIN/
 # Ephemeral showcase credentials
 deploy/.env
 deploy/secrets/
+
+# Local caches and generated files
+/.pnpm-store/
+/.playwright-mcp/
+/.scratch/
+/.codex-logs/
+/.dev-server-logs/
