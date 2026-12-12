@@ -291,6 +291,7 @@ export const StockPlanningProductSchema = z.object({
   supplierName: z.string(),
   baseUnitAbbreviation: z.string(),
   criticality: StockCriticalitySchema,
+  configuredPresentationId: z.string().nullable().optional(),
   coverage: z.object({
     days: z.number().int().positive(),
     source: z.enum(["global", "product"])

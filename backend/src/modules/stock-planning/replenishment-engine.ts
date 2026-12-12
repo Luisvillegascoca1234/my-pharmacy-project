@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export type ReplenishmentForecastPoint = {
   date: string;
   central: number;
@@ -11,6 +13,13 @@ export type ReplenishmentBatch = {
   status: "active" | "depleted" | "blocked" | "cancelled";
   availableQuantity: number;
 };
+
+export function inventoryFingerprint(batches: ReplenishmentBatch[]) {
+  const entries = [...batches]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(batch => [batch.id, batch.status, batch.expirationDate, batch.availableQuantity]);
+  return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+}
 
 export type ReplenishmentInput = {
   businessDate: string;

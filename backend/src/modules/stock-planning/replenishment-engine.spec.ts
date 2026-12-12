@@ -2,10 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   calculateAccumulatedQuantile,
   calculateReplenishment,
+  inventoryFingerprint,
   simulateFefo
 } from "./replenishment-engine.js";
 
 describe("replenishment engine", () => {
+  it("detects a change in lot expiry even when total stock is unchanged", () => {
+    const first = { id: "a", expirationDate: "2026-11-10", status: "active" as const, availableQuantity: 10 };
+    const second = { ...first, id: "b" };
+    expect(inventoryFingerprint([first, second])).toBe(inventoryFingerprint([second, first]));
+    expect(inventoryFingerprint([first])).not.toBe(inventoryFingerprint([{ ...first, expirationDate: "2026-07-24" }]));
+  });
+
   it("uses the greater of minimum stock and the accumulated demand quantile", () => {
     const result = calculateReplenishment({
       businessDate: "2026-07-23",

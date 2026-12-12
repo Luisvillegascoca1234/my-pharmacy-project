@@ -32,6 +32,8 @@ const warningLabels: Record<string, string> = {
   insufficient_history: "Historia insuficiente",
   limited_evidence: "Datos limitados",
   missing_preferred_presentation: "Falta presentación preferida",
+  insufficient_recent_availability: "Sin disponibilidad en los últimos 28 días",
+  no_recent_sales: "Sin ventas recientes",
   no_observed_demand: "Sin salidas observadas"
 };
 

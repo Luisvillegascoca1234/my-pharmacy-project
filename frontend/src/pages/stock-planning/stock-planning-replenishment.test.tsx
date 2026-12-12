@@ -104,6 +104,10 @@ describe("stock planning replenishment presentation", () => {
       ...result, centralDemand: 0, targetStock: 32, quantityBase: 100,
       preferredPresentation: { ...result.preferredPresentation!, conversionFactor: 100 }
     }})).toMatchObject({ decision: "review", shortage: 6, excess: 94 });
+    expect(purchaseDecision({ ...product, usableStock: 26, minimumStock: 32, maturity: "no_observed_demand", result: {
+      ...result, centralDemand: 0, targetStock: 0, quantityBase: 0,
+      preferredPresentation: { ...result.preferredPresentation!, conversionFactor: 100 }
+    }})).toMatchObject({ decision: "review", shortage: 6, order: 100, excess: 94, hypothetical: true });
     expect(purchaseDecision({ ...product, usableStock: 14, result: { ...result, quantityBase: 0 } }).decision).toBe("enough");
   });
 

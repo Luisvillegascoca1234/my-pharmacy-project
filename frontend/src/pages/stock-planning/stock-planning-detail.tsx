@@ -22,7 +22,7 @@ export function StockPlanningDetail({ product, outdated, data, open, status, onO
   const detail = status === "success" && data?.detail.product.id === product.productId ? data.detail : null;
   const inactive = detail && !detail.recommendationAvailable;
   const changed = detail && product.forecast && detail.execution.id !== product.forecast.executionId;
-  const { decision, reasons, target, shortage, pack, order, excess, forecast } = purchaseDecision(
+  const { decision, reasons, target, shortage, pack, order, excess, forecast, hypothetical } = purchaseDecision(
     product, Boolean(outdated || changed || detail?.laterFailedExecutions.length)
   );
   const unit = product.baseUnitAbbreviation;
@@ -53,7 +53,7 @@ export function StockPlanningDetail({ product, outdated, data, open, status, onO
               {" "}Al recibir {packs === 1 ? "una presentación" : quantity(packs) + " presentaciones"} quedarían {amount(product.usableStock + order)} útiles
               {excess > 0 ? ", " + amount(excess) + " por encima de la meta." : "."}</p>
           )}
-          {forecast?.estimatedCost != null && order > 0 && !inactive &&
+          {!hypothetical && forecast?.estimatedCost != null && order > 0 && !inactive &&
             <p className="text-sm">Costo estimado de {amount(order)} · Bs {forecast.estimatedCost.toFixed(2)}</p>}
         </section>
         <dl className="grid gap-2 text-sm">

@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import type { StockPlanningConfigurationRecord } from "../stock-planning-execution.types.js";
 import { buildDailyDemand, forecastDemand, MAX_HISTORY_DAYS } from "./forecast-engine.js";
 import { ForecastRepository } from "./forecast.repository.js";
-import { calculateReplenishment } from "../replenishment-engine.js";
+import { calculateReplenishment, inventoryFingerprint } from "../replenishment-engine.js";
 
 export type ForecastRunOutcome = {
   processedProducts: number;
@@ -90,6 +90,7 @@ export class ForecastService implements ForecastRunner {
           recommendation
             ? {
                 ...recommendation,
+                inventoryFingerprint: inventoryFingerprint(product.batches),
                 serviceLevel,
                 criticality: product.criticality,
                 preferredPresentation: product.preferredPresentation,

@@ -40,6 +40,12 @@ export class ForecastRepository {
     cutoff: Date,
     tx: Prisma.TransactionClient = prisma
   ): Promise<ForecastSourceProduct[]> {
+    // Transaction timestamps use local midnight in La Paz (UTC-4).
+    // Snapshot dates, in contrast, are calendar keys at 00:00 UTC.
+    const localDayRange = {
+      gte: new Date(historyStart.getTime() + 4 * 3_600_000),
+      lt: new Date(cutoff.getTime() + 28 * 3_600_000)
+    };
     const [products, snapshotDates] = await Promise.all([
       tx.product.findMany({
       where: { status: "active" },
@@ -81,7 +87,7 @@ export class ForecastRepository {
           where: {
             sale: {
               status: { in: ["confirmed", "returned"] },
-              confirmedAt: { gte: historyStart, lt: addUtcDays(cutoff, 1) }
+              confirmedAt: localDayRange
             }
           },
           select: {
@@ -92,7 +98,7 @@ export class ForecastRepository {
         saleReturnItems: {
           where: {
             inventoryMovementId: { not: null },
-            saleReturn: { returnedAt: { gte: historyStart, lt: addUtcDays(cutoff, 1) } }
+            saleReturn: { returnedAt: localDayRange }
           },
           select: {
             quantity: true,
@@ -111,7 +117,7 @@ export class ForecastRepository {
         inventoryMovements: {
           where: {
             quantityBase: { gt: 0 },
-            createdAt: { gte: historyStart, lt: addUtcDays(cutoff, 1) }
+            createdAt: localDayRange
           },
           select: {
             createdAt: true,
@@ -271,10 +277,4 @@ function businessDateUtc(value: Date) {
   }).formatToParts(value);
   const mapped = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return new Date(`${mapped.year}-${mapped.month}-${mapped.day}T00:00:00.000Z`);
-}
-
-function addUtcDays(value: Date, days: number) {
-  const result = new Date(value);
-  result.setUTCDate(result.getUTCDate() + days);
-  return result;
 }

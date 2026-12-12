@@ -172,7 +172,7 @@ pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-
 pnpm dev:apps
 ```
 
-El ejemplo usa el 23 de julio de 2026 como fecha de cálculo. Cambia `--as-of` por la fecha local desde la que quieras ejecutar el pronóstico; la historia siempre finalizará el día anterior.
+El ejemplo toma la fecha local del equipo como fecha de cálculo. Cambia `--as-of` por la fecha local desde la que quieras ejecutar el pronóstico; la historia siempre finalizará el día anterior.
 
 El comando `db:reset:prediction`:
 
@@ -226,7 +226,7 @@ Los escenarios cubren demanda estable, semanal, intermitente, creciente, sin dem
 2. Ingresa como `admin@admin.com`.
 3. Abre <http://localhost:5173/stock-planning>.
 4. Revisa el producto sembrado y su referencia de reposición.
-5. Usa **Recalcular ahora** para solicitar una ejecución manual.
+5. En **Administración y análisis**, usa **Recalcular ahora** para solicitar una ejecución manual.
 
 Este recorrido prueba correctamente:
 
@@ -237,7 +237,7 @@ Este recorrido prueba correctamente:
 - ejecución manual e historial;
 - recomendación consultiva sin modificación automática del inventario.
 
-No debe interpretarse como una predicción estadística: el seed operativo no aporta las 12 semanas mínimas de historia comercial. La aplicación debe mostrar **Sin historial** y conservar la referencia configurada.
+No debe interpretarse como una predicción estadística: el seed operativo no aporta las 12 semanas mínimas de historia comercial. El producto aparece en **Revisar** con el motivo **Historial insuficiente**. El mínimo configurado sirve de referencia.
 
 ### Predicción operativa con historia
 
@@ -254,8 +254,8 @@ Para probarla de extremo a extremo:
 2. Inicia las aplicaciones con `pnpm dev:apps`.
 3. Ingresa como `admin@admin.com`.
 4. Abre <http://localhost:5173/stock-planning>.
-5. Selecciona **Recalcular ahora**.
-6. Revisa madurez, confianza, modelo, error, sesgo, banda predictiva, meta de inventario y recomendación.
+5. En **Administración y análisis**, selecciona **Recalcular ahora**.
+6. Abre un medicamento y compara la venta prevista, las existencias útiles, el faltante y la presentación de compra.
 7. Compara los siete productos `PRED-` para observar los distintos patrones.
 
 La carga termina sin pronósticos (`forecasts: 0`) por diseño. Los pronósticos que aparecen después del recálculo son producidos por el motor real a partir de la historia persistida.
@@ -342,7 +342,7 @@ pnpm dev:prepare
 
 Recuerda que este comando aplica migraciones y reinicia los datos operativos mediante el seed.
 
-### La planificación muestra “Sin historial”
+### El producto aparece en «Revisar» por historial insuficiente
 
 Es el comportamiento esperado cuando solo se ejecutó el seed operativo. La referencia de reposición no es una predicción. Para cargar historia comercial reproducible, usa:
 
@@ -350,4 +350,4 @@ Es el comportamiento esperado cuando solo se ejecutó el seed operativo. La refe
 pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260723
 ```
 
-Después inicia las aplicaciones, ingresa como Superadmin y selecciona **Recalcular ahora**.
+Después inicia las aplicaciones, ingresa como Superadmin y selecciona **Administración y análisis → Recalcular ahora**.

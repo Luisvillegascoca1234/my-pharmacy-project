@@ -395,14 +395,16 @@ describe("StockPlanningService cold-start references", () => {
       usableStock: 1,
       expiryRiskStock: 2,
       unusableStock: 3,
-      draftPurchaseQuantity: 4,
-      draftPurchaseCount: 1,
+      draftPurchaseQuantity: 0,
+      draftPurchaseCount: 0,
       result: {
         kind: "demand_forecast",
         quantityBase: 7,
         targetStock: 8
       }
     });
+    expect(response.data[0]!.warnings).not.toContain("draft_purchases_are_context_only");
+    expect(response.data[0]!.risks).toContain("stale");
     expect(response.data[0]!.result).not.toHaveProperty("estimatedCost");
     expect(response.data[0]!.result).not.toHaveProperty("preferredPresentation");
     expect(response.data[0]!.warnings).toContain("missing_reliable_purchase_cost");

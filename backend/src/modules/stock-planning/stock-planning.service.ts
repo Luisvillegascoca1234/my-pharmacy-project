@@ -17,7 +17,7 @@ import type {
   StockPlanningProductRecord
 } from "./stock-planning.types.js";
 import { FORECAST_ENGINE_VERSION } from "./forecasting/forecast-engine.js";
-import { calculateReplenishment } from "./replenishment-engine.js";
+import { calculateReplenishment, inventoryFingerprint } from "./replenishment-engine.js";
 
 export const INITIAL_STOCK_COVERAGE_DAYS = 30;
 export const STOCK_PLANNING_TIMEZONE = "America/La_Paz" as const;
@@ -32,6 +32,7 @@ const ForecastMetricsSchema = z.object({
 const ForecastParametersSchema = z.record(z.union([z.string(), z.number(), z.boolean()]));
 
 const PersistedRecommendationSchema = z.object({
+  inventoryFingerprint: z.string().optional(),
   centralDemand: z.number().nonnegative(),
   demandQuantile: z.number().nonnegative(),
   safetyStock: z.number().nonnegative(),
@@ -244,18 +245,19 @@ function toStockPlanningProduct(
   const forecastPoints = publishedForecast?.points ?? [];
   const serviceLevel = serviceLevels[product.stockCriticality];
   const persistedRecommendation = parseRecommendation(forecast?.recommendation);
+  const batches = product.inventoryBatches.map(batch => ({
+    id: batch.id,
+    expirationDate: batch.expirationDate?.toISOString().slice(0, 10) ?? null,
+    status: batch.status,
+    availableQuantity: batch.availableQuantity.toNumber()
+  }));
   const forecastRecommendation = publishedForecast
     ? persistedRecommendation ?? calculateReplenishment({
         businessDate,
         minimumStock: forecast.maturity === "no_observed_demand" ? 0 : product.minimumStock.toNumber(),
         serviceLevel,
         forecast: forecastPoints,
-        batches: product.inventoryBatches.map((batch) => ({
-          id: batch.id,
-          expirationDate: batch.expirationDate?.toISOString().slice(0, 10) ?? null,
-          status: batch.status,
-          availableQuantity: batch.availableQuantity.toNumber()
-        })),
+        batches,
         presentationFactor: preferredRestockUnit?.conversionFactor.toNumber()
       })
     : null;
@@ -302,12 +304,11 @@ function toStockPlanningProduct(
     ), 0);
   // A saved calculation is evidence of that run, not a live inventory reading.
   const inputsChanged = Boolean(persistedRecommendation && (
+    persistedRecommendation.inventoryFingerprint !== inventoryFingerprint(batches) ||
     Math.abs(currentUsableStock.toNumber() - usableStock - expiryRiskStock) > 0.0001 ||
     persistedRecommendation.criticality !== product.stockCriticality ||
     persistedRecommendation.preferredPresentation?.id !== preferredPresentation?.id ||
     persistedRecommendation.preferredPresentation?.conversionFactor !== preferredPresentation?.conversionFactor ||
-    persistedRecommendation.draftPurchaseCount !== product.purchaseContext.draftCount ||
-    persistedRecommendation.draftPurchaseQuantity !== product.purchaseContext.draftQuantity.toNumber() ||
     forecastPoints.length !== (product.stockCoverageDays ?? globalCoverageDays) ||
     (forecast?.maturity !== "no_observed_demand" &&
       Math.abs(persistedRecommendation.targetStock - Math.max(product.minimumStock.toNumber(), persistedRecommendation.demandQuantile)) > 0.0001)
@@ -339,6 +340,7 @@ function toStockPlanningProduct(
     supplierName: product.supplier.businessName,
     baseUnitAbbreviation: product.baseUnit.abbreviation,
     criticality: product.stockCriticality,
+    configuredPresentationId: preferredPresentation?.id ?? null,
     coverage: {
       days: product.stockCoverageDays ?? globalCoverageDays,
       source: product.stockCoverageDays === null ? "global" : "product"
@@ -346,10 +348,8 @@ function toStockPlanningProduct(
     usableStock,
     expiryRiskStock,
     unusableStock,
-    draftPurchaseQuantity: persistedRecommendation?.draftPurchaseQuantity ??
-      product.purchaseContext.draftQuantity.toNumber(),
-    draftPurchaseCount: persistedRecommendation?.draftPurchaseCount ??
-      product.purchaseContext.draftCount,
+    draftPurchaseQuantity: product.purchaseContext.draftQuantity.toNumber(),
+    draftPurchaseCount: product.purchaseContext.draftCount,
     minimumStock: product.minimumStock.toNumber(),
     maturity: forecast?.maturity ?? "no_history",
     confidence: forecast?.confidence ?? "none",
@@ -359,7 +359,7 @@ function toStockPlanningProduct(
     alerts,
     warnings: [
       ...(recommendationPresentation ? [] : ["missing_preferred_presentation"]),
-      ...((persistedRecommendation?.draftPurchaseCount ?? product.purchaseContext.draftCount) > 0
+      ...(product.purchaseContext.draftCount > 0
         ? ["draft_purchases_are_context_only"]
         : []),
       ...(forecastRecommendation &&

@@ -325,7 +325,9 @@ function ConfigurationDialog({
   const [coverageMode, setCoverageMode] = useState<"global" | "product">(product?.coverage.source ?? "global");
   const [coverageDays, setCoverageDays] = useState(String(product?.coverage.days ?? globalCoverageDays));
   const [preferredPresentationId, setPreferredPresentationId] = useState(
-    product?.result.preferredPresentation?.id ?? ""
+    product?.configuredPresentationId === undefined
+      ? product?.result.preferredPresentation?.id ?? ""
+      : product.configuredPresentationId ?? ""
   );
   const parsedCoverageDays = Number(coverageDays);
   const coverageIsValid =

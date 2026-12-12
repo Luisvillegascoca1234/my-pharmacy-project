@@ -50,7 +50,7 @@ describe("explainable forecast engine", () => {
     { days: 84, demandDays: 20, maturity: "operational", confidence: expect.stringMatching(/low|medium|high/) },
     { days: 84, demandDays: 0, maturity: "no_observed_demand", confidence: "none" }
   ])("classifies maturity using versioned evidence rules: $maturity", ({ days, demandDays, maturity, confidence }) => {
-    const points = series(days, (index) => index < demandDays ? 2 : 0);
+    const points = series(days, (index) => index >= days - demandDays ? 2 : 0);
     const result = forecastDemand(points, 30);
     expect(result.maturity).toBe(maturity);
     expect(result.confidence).toEqual(confidence);
@@ -89,6 +89,13 @@ describe("explainable forecast engine", () => {
     expect(forecastDemand(input, 30).maturity).toBe("no_history");
   });
 
+  it("flags zero recent sales after an active history", () => {
+    const result = forecastDemand(series(120, index => index < 92 ? 3 : 0), 30);
+    expect(result.warnings).toContain("no_recent_sales");
+    expect(result.maturity).toBe("low_confidence");
+    expect(result.forecast.every(point => point.central === 0)).toBe(true);
+  });
+
   it("keeps censored dates in the calendar without scoring their unknown demand", () => {
     const points = series(140, (index) => index % 7 === 0 ? 18 : 1)
       .map((point, index) => index % 19 === 0 ? { ...point, netDemand: 0, censored: true } : point);
@@ -101,7 +108,7 @@ describe("explainable forecast engine", () => {
   });
 
   it("includes maturity thresholds and published output in the reproducibility fingerprint", () => {
-    const points = series(120, (index) => index < 10 ? 2 : 0);
+    const points = series(120, (index) => index >= 110 ? 2 : 0);
     const defaultRules = forecastDemand(points, 30);
     const stricterRules = forecastDemand(points, 30, {
       minimumHistoryWeeks: 12,
