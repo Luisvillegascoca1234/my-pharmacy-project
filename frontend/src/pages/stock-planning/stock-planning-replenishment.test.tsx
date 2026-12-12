@@ -1,19 +1,9 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import type {
-  StockPlanningAlert,
-  StockPlanningEngineState,
-  StockPlanningFilters,
-  StockPlanningProduct,
-  StockPlanningSupplierGroup
-} from "@/modules/stock-planning";
+import type { StockPlanningProduct } from "@/modules/stock-planning";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  PredictiveAlerts,
-  ReplenishmentDashboard,
-  ReplenishmentFilters,
-  ReplenishmentTable
-} from "./stock-planning-replenishment";
+import { ReplenishmentTable } from "./stock-planning-replenishment";
+import { purchaseDecision } from "./purchase-decision";
 
 const recommendationProduct: StockPlanningProduct = {
   alerts: [],
@@ -77,25 +67,6 @@ const referenceProduct: StockPlanningProduct = {
   warnings: ["missing_preferred_presentation", "missing_reliable_purchase_cost"]
 };
 
-const supplierGroups: StockPlanningSupplierGroup[] = [{
-  productIds: ["product-2", "product-1"],
-  summary: {
-    criticalRiskCount: 1,
-    expiryRiskCount: 1,
-    productCount: 2,
-    replenishmentCount: 1,
-    staleCount: 1
-  },
-  supplierId: "supplier-1",
-  supplierName: "Distribuidora Andina"
-}];
-
-const engineState = {
-  executionInProgress: false,
-  latestExecution: null,
-  stale: true
-} as StockPlanningEngineState;
-
 let cleanup: (() => Promise<void>) | undefined;
 
 beforeAll(() => {
@@ -122,126 +93,28 @@ async function render(content: ReactNode) {
 }
 
 describe("stock planning replenishment presentation", () => {
-  it("summarizes the purchase decision without exposing the statistical model", async () => {
-    const container = await render(
-      <ReplenishmentDashboard
-        engineState={engineState}
-        loading={false}
-        summary={supplierGroups[0]!.summary}
-      />
-    );
-
-    expect(container.textContent).toContain("Hay 1 medicamento que conviene comprar");
-    expect(container.textContent).toContain("1Recomendaciones");
-    expect(container.textContent).toContain("1Urgentes");
-    expect(container.textContent).toContain("1Con riesgo de vencer");
-    expect(container.textContent).toContain("Conviene actualizar antes de preparar una compra");
+  it("keeps an oversized pack and a short history out of the buy list", () => {
+    const product = { ...recommendationProduct, draftPurchaseCount: 0, risks: [], expiryRiskStock: 0 };
+    const result = product.result;
+    if (result.kind !== "demand_forecast") throw new Error("Expected a forecast");
+    expect(purchaseDecision(product).decision).toBe("buy");
+    expect(purchaseDecision(product, true).decision).toBe("review");
+    expect(purchaseDecision(referenceProduct).decision).toBe("review");
+    expect(purchaseDecision({ ...product, usableStock: 26, minimumStock: 32, result: {
+      ...result, centralDemand: 0, targetStock: 32, quantityBase: 100,
+      preferredPresentation: { ...result.preferredPresentation!, conversionFactor: 100 }
+    }})).toMatchObject({ decision: "review", shortage: 6, excess: 94 });
+    expect(purchaseDecision({ ...product, usableStock: 14, result: { ...result, quantityBase: 0 } }).decision).toBe("enough");
   });
 
-  it("prioritizes critical stockout and communicates recommendation, draft, cost and warning states", async () => {
+  it("opens the selected row and separates stale results from purchases", async () => {
     const onAnalyze = vi.fn();
-    const container = await render(
-      <ReplenishmentTable
-        groups={[]}
-        products={[referenceProduct, recommendationProduct]}
-        onAnalyze={onAnalyze}
-        onEdit={vi.fn()}
-      />
-    );
-    const text = container.textContent ?? "";
-
-    expect(text.indexOf("Paracetamol 500 mg")).toBeLessThan(text.indexOf("Ibuprofeno 400 mg"));
-    expect(text).toContain("Comprar hoy");
-    expect(text).toContain("Stock actual: 2 tab");
-    expect(text).toContain("Comprar 12 tab");
-    expect(text).toContain("Pedir en caja completa");
-    expect(text).toContain("Bs");
-    expect(text).toContain("30 días");
-    expect(text).toContain("Recomendación pendiente de actualización");
-    expect(text).toContain("Ya hay 2 borradores con 50 tab");
-    expect(text).toContain("Cantidad en unidades mínimas");
-    expect(text).toContain("Por confirmar con proveedor");
-
-    const analyzeButtons = [...container.querySelectorAll("button")]
-      .filter((button) => button.textContent === "Ver detalles");
-    await act(async () => analyzeButtons[0]!.click());
+    const host = await render(<ReplenishmentTable products={[recommendationProduct, referenceProduct]}
+      onAnalyze={onAnalyze} onEdit={vi.fn()} />);
+    expect(host.textContent).toContain("Cálculo anterior");
+    expect(host.textContent).toContain("Sin estimación");
+    const row = [...host.querySelectorAll("button")].find(item => item.textContent?.includes("Paracetamol"));
+    await act(async () => row!.click());
     expect(onAnalyze).toHaveBeenCalledWith(recommendationProduct);
   });
-
-  it("explains that supplier grouping is organizational only", async () => {
-    const container = await render(
-      <ReplenishmentTable
-        groups={supplierGroups}
-        products={[referenceProduct, recommendationProduct]}
-        onAnalyze={vi.fn()}
-        onEdit={vi.fn()}
-      />
-    );
-
-    expect(container.textContent).toContain("Distribuidora Andina");
-    expect(container.textContent).toContain("Productos agrupados para facilitar la preparación de la compra");
-  });
-
-  it("submits the decision-oriented filters and supplier grouping", async () => {
-    const onApply = vi.fn<(filters: StockPlanningFilters) => void>();
-    const container = await render(
-      <ReplenishmentFilters
-        disabled={false}
-        products={[recommendationProduct]}
-        onApply={onApply}
-      />
-    );
-    const input = container.querySelector("input")!;
-    const moreFiltersButton = [...container.querySelectorAll("button")]
-      .find((button) => button.textContent?.includes("Más filtros"));
-
-    await act(async () => moreFiltersButton!.click());
-    const selects = [...container.querySelectorAll("select")];
-
-    await act(async () => {
-      change(input, "Paracetamol");
-      change(selects[0]!, "supplier-1");
-      change(selects[1]!, "expiry");
-      change(selects[2]!, "category-1");
-      change(selects[3]!, "critical");
-      change(selects[4]!, "supplier");
-    });
-    await act(async () => {
-      (container.querySelector("form") as HTMLFormElement).requestSubmit();
-    });
-
-    expect(onApply).toHaveBeenCalledWith({
-      categoryId: "category-1",
-      criticality: "critical",
-      groupBy: "supplier",
-      risk: "expiry",
-      search: "Paracetamol",
-      supplierId: "supplier-1"
-    });
-  });
-
-  it("renders prioritized administrative alerts", async () => {
-    const alerts: StockPlanningAlert[] = [{
-      executionId: "execution-1",
-      id: "alert-1",
-      message: "El producto crítico podría agotarse.",
-      priority: "critical",
-      productId: "product-1",
-      type: "critical_stockout"
-    }];
-    const container = await render(<PredictiveAlerts alerts={alerts} />);
-
-    expect(container.textContent).toContain("Señales adicionales del cálculo");
-    expect(container.textContent).toContain("Prioridad crítica");
-    expect(container.textContent).toContain("No crea compras ni reserva stock");
-  });
 });
-
-function change(element: HTMLInputElement | HTMLSelectElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(
-    element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype,
-    "value"
-  )?.set;
-  setter?.call(element, value);
-  element.dispatchEvent(new Event("change", { bubbles: true }));
-}

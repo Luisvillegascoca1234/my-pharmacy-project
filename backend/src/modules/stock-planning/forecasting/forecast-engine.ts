@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
-export const FORECAST_ENGINE_VERSION = "explainable-forecast-v1";
-export const FORECAST_RULES_VERSION = "maturity-confidence-v1";
+export const FORECAST_ENGINE_VERSION = "four-week-forecast-v2";
+export const FORECAST_RULES_VERSION = "coverage-mae-v2";
 export const MAX_HISTORY_DAYS = 731;
 const CENTRAL_INTERVAL_Z = 1.2815515655446004;
 
@@ -13,14 +13,7 @@ export type DemandPoint = {
   censored: boolean;
 };
 
-export type ForecastModelName =
-  | "recent_naive"
-  | "seasonal_naive_weekly"
-  | "moving_average"
-  | "simple_exponential_smoothing"
-  | "holt"
-  | "croston_sba"
-  | "tsb";
+export type ForecastModelName = "moving_average" | "seasonal_naive_weekly";
 
 export type ForecastMetrics = {
   scaledError: number;
@@ -43,9 +36,8 @@ export type ForecastResult = {
 
 type Candidate = {
   name: ForecastModelName;
-  complexity: number;
   parameters: Record<string, number | string | boolean>;
-  predict: (values: Array<number | null>, horizon?: number) => number;
+  predict: (index: number) => number;
 };
 
 export function buildDailyDemand(input: {
@@ -100,7 +92,7 @@ export function forecastDemand(
   if (censoredRatio > 0.3) warnings.push("high_censorship");
 
   let maturity: ForecastResult["maturity"];
-  if (observed.length >= minimumHistoryDays && demandDays === 0) {
+  if (trainable.length >= minimumHistoryDays && demandDays === 0) {
     maturity = "no_observed_demand";
     warnings.push("no_observed_demand");
   } else if (observed.length < minimumHistoryDays || demandDays < thresholds.minimumDemandDays) {
@@ -117,27 +109,28 @@ export function forecastDemand(
     return emptyResult(observed, horizonDays, maturity, warnings, thresholds);
   }
 
-  const candidates = createCandidates();
-  const evaluations = candidates
-    .map((candidate) => ({ candidate, metrics: backtest(observed, candidate) }))
-    .filter((entry) => entry.metrics.evaluatedPoints > 0);
-  const baseline = evaluations.find((entry) => entry.candidate.name === "recent_naive");
-  if (!baseline) {
-    warnings.push("backtest_unavailable");
-    return emptyResult(observed, horizonDays, "low_confidence", warnings, thresholds);
+  const candidates = createCandidates(calendarValues);
+  const scores = candidates.map(candidate => backtest(calendarValues, horizonDays, candidate.name));
+  const weeklyWins = scores[1]!.meanAbsoluteError < scores[0]!.meanAbsoluteError;
+  const winner = weeklyWins ? candidates[1]! : candidates[0]!;
+  const metrics = weeklyWins ? scores[1]! : scores[0]!;
+  const recent = observedValues(calendarValues.slice(-28));
+  if (!recent.length) {
+    warnings.push("insufficient_recent_availability");
+    return emptyResult(observed, horizonDays, "no_history", warnings, thresholds);
   }
-  const winner = selectWinner(evaluations, baseline);
-  const baselineRetained = winner.candidate.name === "recent_naive";
-  if (baselineRetained) warnings.push("baseline_retained");
-
-  const residualDeviation = Math.max(
-    winner.metrics.meanAbsoluteError * 1.253314,
-    standardDeviation(values.slice(-Math.min(values.length, 56)))
-  );
+  if (metrics.evaluatedPoints === 0) warnings.push("backtest_unavailable");
+  if (!recent.some(value => value > 0)) warnings.push("no_recent_sales");
+  if (recent.length < 20 || metrics.evaluatedPoints < 2 || !recent.some(value => value > 0)) {
+    maturity = "low_confidence";
+  }
   const start = parseDate(observed.at(-1)!.date);
+  // Daily dispersion around the selected pattern, in base units.
+  const residuals = calendarValues.slice(-28).flatMap((value, index) =>
+    value === null ? [] : [value - winner.predict(index)]);
+  const spread = CENTRAL_INTERVAL_Z * standardDeviation(residuals);
   const forecast = Array.from({ length: horizonDays }, (_, index) => {
-    const central = nonNegative(winner.candidate.predict(calendarValues, index + 1));
-    const spread = CENTRAL_INTERVAL_Z * residualDeviation * Math.sqrt(index + 1);
+    const central = nonNegative(winner.predict(index));
     return {
       date: formatDate(addDays(start, index + 1)),
       central,
@@ -145,139 +138,55 @@ export function forecastDemand(
       upper80: nonNegative(central + spread)
     };
   });
-  const classifiedConfidence = classifyConfidence({
-    historyDays: observed.length,
-    demandDays,
-    censoredRatio,
-    scaledError: winner.metrics.scaledError,
-    average: mean(values),
-    intervalWidth: forecast[0] ? forecast[0].upper80 - forecast[0].lower80 : 0,
-    maturity
-  });
-  const confidence = baselineRetained
-    ? reduceConfidence(classifiedConfidence)
-    : classifiedConfidence;
+  const confidence = maturity === "low_confidence" || metrics.scaledError > 0.5
+    ? "low" : metrics.evaluatedPoints >= 4 && metrics.scaledError <= 0.2 ? "high" : "medium";
   const fingerprint = hashResult({
-    observed,
-    candidate: winner.candidate,
-    metrics: winner.metrics,
-    horizonDays,
-    thresholds,
-    maturity,
-    confidence,
-    warnings,
-    forecast
+    observed, candidate: winner, metrics, horizonDays, thresholds, maturity, confidence, warnings, forecast
   });
   return {
-    maturity,
-    confidence,
-    model: winner.candidate.name,
-    parameters: winner.candidate.parameters,
-    metrics: winner.metrics,
-    fingerprint,
-    warnings,
-    observed,
-    forecast
+    maturity, confidence, model: winner.name, parameters: winner.parameters,
+    metrics, fingerprint, warnings, observed, forecast
   };
 }
 
-function createCandidates(): Candidate[] {
+// Index zero is the day immediately after the training window.
+function createCandidates(values: Array<number | null>): Candidate[] {
+  const window = values.slice(-28);
+  const average = mean(observedValues(window));
+  const weekdays = Array.from({ length: 7 }, (_, day) => {
+    const samples = observedValues(window.filter((_, index) =>
+      (index + 28 - window.length) % 7 === day));
+    return samples.length ? mean(samples) : average;
+  });
   return [
-    {
-      name: "recent_naive", complexity: 0, parameters: { lookbackDays: 7 },
-      predict: (values) => mean(observedValues(values).slice(-7))
-    },
-    {
-      name: "seasonal_naive_weekly", complexity: 1, parameters: { periodDays: 7 },
-      predict: (values, horizon = 1) => {
-        const seasonalIndex = values.length - 7 + ((horizon - 1) % 7);
-        return values[seasonalIndex] ?? mean(observedValues(values).slice(-7));
-      }
-    },
-    {
-      name: "moving_average", complexity: 2, parameters: { windowDays: 28 },
-      predict: (values) => mean(observedValues(values).slice(-28))
-    },
-    {
-      name: "simple_exponential_smoothing", complexity: 3, parameters: { alpha: 0.3 },
-      predict: (values) => ses(observedValues(values), 0.3)
-    },
-    {
-      name: "holt", complexity: 4, parameters: { alpha: 0.3, beta: 0.1, damped: true, damping: 0.9 },
-      predict: (values, horizon = 1) => holt(observedValues(values), horizon)
-    },
-    {
-      name: "croston_sba", complexity: 5, parameters: { alpha: 0.2, biasCorrection: 0.9 },
-      predict: (values) => crostonSba(observedValues(values), 0.2)
-    },
-    {
-      name: "tsb", complexity: 6, parameters: { probabilityAlpha: 0.2, quantityAlpha: 0.2 },
-      predict: (values) => tsb(observedValues(values), 0.2, 0.2)
-    }
+    { name: "moving_average", parameters: { windowDays: 28 }, predict: () => average },
+    { name: "seasonal_naive_weekly", parameters: { weeks: 4 }, predict: index => weekdays[index % 7]! }
   ];
 }
 
-function backtest(points: DemandPoint[], candidate: Candidate): ForecastMetrics {
+// Compare accumulated demand over the actual coverage period. Unavailable
+// days contribute neither an observation nor an estimate to the score.
+function backtest(values: Array<number | null>, days: number, name: ForecastModelName): ForecastMetrics {
   const errors: number[] = [];
-  const scaledAbsoluteErrors: number[] = [];
-  const start = Math.min(Math.max(28, Math.floor(points.length / 2)), Math.max(0, points.length - 7));
-  for (let index = start; index < points.length; index += 1) {
-    const target = points[index]!;
-    if (target.censored) continue;
-    const calendarHistory = points
-      .slice(0, index)
-      .map((point) => point.censored ? null : point.netDemand);
-    const trainingValues = observedValues(calendarHistory);
-    if (trainingValues.length === 0) continue;
-    const prediction = nonNegative(candidate.predict(calendarHistory, 1));
-    const error = prediction - target.netDemand;
-    const scaleSamples = trainingValues
-      .slice(1)
-      .map((value, sampleIndex) => Math.abs(value - trainingValues[sampleIndex]!));
-    const scale = Math.max(mean(scaleSamples), 1e-9);
-    errors.push(error);
-    scaledAbsoluteErrors.push(Math.abs(error) / scale);
+  const totals: number[] = [];
+  const end = values.length - days;
+  for (let cut = end; cut >= 28 && cut > end - 6 * 7; cut -= 7) {
+    const training = values.slice(cut - 28, cut);
+    const target = values.slice(cut, cut + days);
+    if (observedValues(training).length < 14 || observedValues(target).length < days / 2) continue;
+    const model = createCandidates(training).find(candidate => candidate.name === name)!;
+    const actual = observedValues(target).reduce((sum, value) => sum + value, 0);
+    const estimate = target.reduce<number>((sum, value, i) => sum + (value === null ? 0 : model.predict(i)), 0);
+    totals.push(actual);
+    errors.push(estimate - actual);
   }
+  const mae = mean(errors.map(Math.abs));
   return {
-    scaledError: round(mean(scaledAbsoluteErrors)),
-    meanAbsoluteError: round(mean(errors.map(Math.abs))),
+    meanAbsoluteError: round(mae),
+    scaledError: round(mae / Math.max(1, mean(totals))),
     bias: round(mean(errors)),
     evaluatedPoints: errors.length
   };
-}
-
-function selectWinner(
-  evaluations: Array<{ candidate: Candidate; metrics: ForecastMetrics }>,
-  baseline: { candidate: Candidate; metrics: ForecastMetrics }
-) {
-  const tolerance = 1e-6;
-  const sorted = [...evaluations].sort((left, right) => {
-    const difference = left.metrics.scaledError - right.metrics.scaledError;
-    return Math.abs(difference) <= tolerance
-      ? left.candidate.complexity - right.candidate.complexity
-      : difference;
-  });
-  const best = sorted[0]!;
-  return best.metrics.scaledError < baseline.metrics.scaledError - tolerance ? best : baseline;
-}
-
-function classifyConfidence(input: {
-  historyDays: number; demandDays: number; censoredRatio: number; scaledError: number;
-  average: number; intervalWidth: number; maturity: ForecastResult["maturity"];
-}): ForecastResult["confidence"] {
-  if (input.maturity === "no_history" || input.maturity === "no_observed_demand") return "none";
-  let score = 0;
-  if (input.historyDays >= 365) score += 2;
-  else if (input.historyDays >= 168) score += 1;
-  if (input.demandDays >= 52) score += 2;
-  else if (input.demandDays >= 20) score += 1;
-  if (input.scaledError <= 0.75) score += 2;
-  else if (input.scaledError <= 1) score += 1;
-  if (input.censoredRatio > 0.3) score -= 2;
-  else if (input.censoredRatio > 0.1) score -= 1;
-  if (input.average > 0 && input.intervalWidth / input.average > 2) score -= 1;
-  if (input.maturity === "low_confidence") return "low";
-  return score >= 5 ? "high" : score >= 3 ? "medium" : "low";
 }
 
 function emptyResult(
@@ -310,52 +219,6 @@ function emptyResult(
   };
 }
 
-function ses(values: number[], alpha: number) {
-  return values.slice(1).reduce((level, value) => alpha * value + (1 - alpha) * level, values[0] ?? 0);
-}
-
-function holt(values: number[], horizon: number) {
-  if (values.length < 2) return values[0] ?? 0;
-  let level = values[0]!;
-  let trend = values[1]! - values[0]!;
-  for (const value of values.slice(1)) {
-    const previous = level;
-    level = 0.3 * value + 0.7 * (level + trend);
-    trend = 0.1 * (level - previous) + 0.9 * trend;
-  }
-  const damped = Array.from({ length: horizon }, (_, index) => 0.9 ** (index + 1))
-    .reduce((sum, factor) => sum + factor, 0);
-  return level + trend * damped;
-}
-
-function crostonSba(values: number[], alpha: number) {
-  const first = values.findIndex((value) => value > 0);
-  if (first < 0) return 0;
-  let quantity = values[first]!;
-  let interval = first + 1;
-  let elapsed = 1;
-  for (const value of values.slice(first + 1)) {
-    if (value > 0) {
-      quantity += alpha * (value - quantity);
-      interval += alpha * (elapsed - interval);
-      elapsed = 1;
-    } else elapsed += 1;
-  }
-  return (1 - alpha / 2) * quantity / Math.max(interval, 1);
-}
-
-function tsb(values: number[], probabilityAlpha: number, quantityAlpha: number) {
-  const firstPositive = values.find((value) => value > 0) ?? 0;
-  let probability = firstPositive > 0 ? 1 : 0;
-  let quantity = firstPositive;
-  for (const value of values) {
-    const occurred = value > 0 ? 1 : 0;
-    probability += probabilityAlpha * (occurred - probability);
-    if (occurred) quantity += quantityAlpha * (value - quantity);
-  }
-  return probability * quantity;
-}
-
 function hashResult(input: {
   observed: DemandPoint[];
   candidate: Candidate | null;
@@ -385,12 +248,6 @@ function hashResult(input: {
 
 function observedValues(values: Array<number | null>) {
   return values.filter((value): value is number => value !== null);
-}
-
-function reduceConfidence(confidence: ForecastResult["confidence"]): ForecastResult["confidence"] {
-  if (confidence === "high") return "medium";
-  if (confidence === "medium") return "low";
-  return confidence;
 }
 
 function sumByDate(entries: Array<{ date: string; quantity: number }>) {

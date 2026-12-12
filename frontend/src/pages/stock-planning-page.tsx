@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ContextNavigation, purchasingNavigation } from "@/components/context-navigation";
 import {
@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
@@ -42,12 +42,7 @@ import {
 import { ForecastConfidenceGuide, StaleForecastNotice } from "@/pages/stock-planning/stock-planning-forecast-summary";
 import { StockPlanningGovernance } from "@/pages/stock-planning/stock-planning-governance";
 import { StockPlanningDetail } from "@/pages/stock-planning/stock-planning-detail";
-import {
-  PredictiveAlerts,
-  ReplenishmentDashboard,
-  ReplenishmentFilters,
-  ReplenishmentTable
-} from "@/pages/stock-planning/stock-planning-replenishment";
+import { ReplenishmentTable } from "@/pages/stock-planning/stock-planning-replenishment";
 import { StockPlanningParquetExports } from "@/pages/stock-planning/stock-planning-parquet-exports";
 
 const quantityFormatter = new Intl.NumberFormat("es-BO", {
@@ -70,13 +65,10 @@ export function StockPlanningPage() {
     [planning.analyticsByProductId, planning.executions, planning.products]
   );
 
-  useEffect(() => {
-    const requestedSearch = searchParams.get("search")?.trim();
-
-    if (requestedSearch) {
-      void planning.load({ search: requestedSearch });
-    }
-  }, [searchParams]);
+  const outdated = new Set(productAnalytics.filter(row => row.analytics.freshness === "stale")
+    .map(row => row.product.productId));
+  const selected = planning.products.find(product => product.productId === detailProductId);
+  const lastRun = planning.engineState?.latestExecution;
 
   if (!planning.canAccess) {
     return (
@@ -93,92 +85,43 @@ export function StockPlanningPage() {
   return (
     <section className="grid gap-6">
       <ContextNavigation ariaLabel="Opciones de abastecimiento" items={purchasingNavigation} />
-      <div className="relative overflow-hidden rounded-xl border bg-card">
-        <div className="absolute inset-y-0 right-0 hidden w-1/3 bg-muted/40 lg:block" />
-        <div className="relative grid gap-5 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-end">
-          <div className="space-y-3">
-            <div className="max-w-3xl space-y-2">
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Qué medicamentos comprar</h1>
-              <p className="text-sm leading-6 text-muted-foreground">
-                Revisa las cantidades sugeridas y crea las compras necesarias.
-              </p>
-            </div>
-            <Button className="w-fit" type="button" variant="outline" onClick={() => navigate("/purchases?status=draft")}>
-              <ShoppingCart aria-hidden="true" />
-              Ver compras en borrador
-            </Button>
-          </div>
-          <div className="grid gap-3 rounded-lg border bg-background/80 p-4">
-            <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <PackageCheck aria-hidden="true" className="size-4 text-primary" />
-              Cómo usar esta pantalla
-            </div>
-            <ol className="grid gap-2 text-xs leading-5 text-muted-foreground">
-              <li><strong className="text-foreground">1.</strong> Empieza por “Comprar hoy”.</li>
-              <li><strong className="text-foreground">2.</strong> Revisa cantidad, motivo y costo aproximado.</li>
-              <li><strong className="text-foreground">3.</strong> Crea la compra o revisa el borrador existente.</li>
-            </ol>
-          </div>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Predicción y reposición</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {lastRun ? "Último cálculo · " + new Date(lastRun.startedAt).toLocaleString("es-BO", { timeZone: "America/La_Paz" })
+              : "Sin cálculo disponible. Se muestra la referencia del mínimo."}
+          </p>
         </div>
-      </div>
-
-      <ReplenishmentDashboard
-        engineState={planning.engineState}
-        loading={planning.status === "loading"}
-        summary={planning.summary}
-      />
-
-      <ReplenishmentFilters
-        disabled={planning.status === "loading"}
-        products={planning.products}
-        onApply={(filters) => void planning.load(filters)}
-      />
-
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => navigate("/purchases?status=draft")}><ShoppingCart aria-hidden="true" />Borradores</Button>
+          <Button disabled={planning.status === "loading"} variant="outline" onClick={() => void planning.load()}>
+            <RefreshCcw aria-hidden="true" />Actualizar lista
+          </Button>
+        </div>
+      </header>
+      {lastRun?.status === "failed" && <Alert variant="destructive"><AlertTitle>Falló el último cálculo. Revisa los resultados anteriores.</AlertTitle></Alert>}
       <Card>
-        <CardHeader className="gap-4 border-b">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <CardTitle>Medicamentos a revisar</CardTitle>
-              <CardDescription>Los casos más urgentes aparecen primero.</CardDescription>
-            </div>
-            <Button
-              disabled={planning.status === "loading"}
-              type="button"
-              variant="outline"
-              onClick={() => void planning.load()}
-            >
-              {planning.status === "loading" ? <Spinner /> : <RefreshCcw aria-hidden="true" />}
-              Actualizar
-            </Button>
-          </div>
-        </CardHeader>
         <CardContent className="p-0">
           <PlanningState
             status={planning.status}
             onRetry={() => void planning.load()}
           />
 
-          <ReplenishmentTable
-            groups={planning.groups}
+          {planning.status === "success" && <ReplenishmentTable
+            key={searchParams.get("search") ?? ""}
+            initialSearch={searchParams.get("search") ?? ""}
             products={planning.products}
+            outdated={outdated}
             onAnalyze={(product) => {
               setDetailProductId(product.productId);
-              void planning.loadDetail(product.productId);
+              if (product.forecast) void planning.loadDetail(product.productId);
             }}
             onEdit={(product) => {
               planning.clearUpdateError();
               setEditingProduct(product);
             }}
-            onCreatePurchase={(product) => {
-              const params = new URLSearchParams({
-                productId: product.productId,
-                quantity: String(Math.max(product.result.quantityBase, 1)),
-                supplierId: product.supplierId
-              });
-              navigate(`/purchases/new?${params.toString()}`);
-            }}
-            onReviewDraft={(product) => navigate(`/purchases?status=draft&supplierId=${encodeURIComponent(product.supplierId)}`)}
-          />
+          />}
         </CardContent>
       </Card>
 
@@ -192,9 +135,9 @@ export function StockPlanningPage() {
                     <Settings2 aria-hidden="true" className="size-4 text-primary" />
                   </span>
                   <span>
-                    <span className="block font-semibold text-foreground">Configuración técnica</span>
+                    <span className="block font-semibold text-foreground">Administración y análisis</span>
                     <span className="mt-1 block text-xs font-normal leading-5 text-muted-foreground">
-                      Configuración y archivos para administradores especializados.
+                      Recálculo, historial y exportaciones.
                     </span>
                   </span>
                 </span>
@@ -217,7 +160,6 @@ export function StockPlanningPage() {
                 onRun={planning.runManualExecution}
                 onSave={planning.updateConfiguration}
               />
-              <PredictiveAlerts alerts={planning.alerts} />
               <ForecastConfidenceGuide />
               <StaleForecastNotice products={productAnalytics} />
               <StockPlanningParquetExports
@@ -234,7 +176,19 @@ export function StockPlanningPage() {
         data={planning.detailData}
         open={detailProductId !== null}
         status={planning.detailStatus}
-        onExecutionChange={(productId, executionId) => void planning.loadDetail(productId, executionId)}
+        product={selected}
+        outdated={selected && outdated.has(selected.productId)}
+        onPurchase={product => {
+          const pack = product.result.preferredPresentation;
+          const params = new URLSearchParams({
+            productId: product.productId,
+            supplierId: product.supplierId,
+            quantity: String(product.result.quantityBase),
+            ...(pack ? { unitId: pack.unitId } : {})
+          });
+          navigate("/purchases/new?" + params.toString());
+        }}
+        onReviewDraft={product => navigate("/purchases?status=draft&supplierId=" + encodeURIComponent(product.supplierId))}
         onOpenChange={(open) => {
           if (!open) {
             setDetailProductId(null);

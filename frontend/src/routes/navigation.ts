@@ -174,7 +174,7 @@ export const navigationGroups: AppNavigationGroup[] = [
     items: [
       {
         key: "stockPlanning",
-        label: "Qué comprar",
+        label: "Predicción y reposición",
         path: STOCK_PLANNING_PATH,
         icon: PackageCheck,
         description: "Consulta qué medicamentos conviene comprar y en qué cantidad."

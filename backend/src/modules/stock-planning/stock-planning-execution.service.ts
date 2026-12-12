@@ -6,7 +6,7 @@ import type {
   UpdateStockPlanningGlobalConfiguration
 } from "@pharmacy-pos/shared";
 import { Prisma } from "@prisma/client";
-import { env } from "../../config/env.js";
+import { FORECAST_ENGINE_VERSION } from "./forecasting/forecast-engine.js";
 import { HttpError } from "../../common/http/http-error.js";
 import type { StockPlanningAuditContext } from "./stock-planning.types.js";
 import { STOCK_PLANNING_TIMEZONE } from "./stock-planning.service.js";
@@ -253,7 +253,7 @@ export class StockPlanningExecutionService {
     const demandCutoffDate = addUtcDays(businessDate(startedAt), -1);
     const configurationSnapshot = toConfiguration(configuration);
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ configuration: configurationSnapshot, demandCutoffDate, stockCapturedAt }))
+      .update(JSON.stringify({ engine: FORECAST_ENGINE_VERSION, configuration: configurationSnapshot, demandCutoffDate, stockCapturedAt }))
       .digest("hex");
 
     const locked = await this.repository.runWithExecutionLock(async (tx) => {
@@ -279,7 +279,7 @@ export class StockPlanningExecutionService {
         scheduledFor: input.scheduledFor,
         demandCutoffDate,
         stockCapturedAt,
-        engineVersion: env.APP_VERSION,
+        engineVersion: FORECAST_ENGINE_VERSION,
         fingerprint,
         requestedByUserId: input.context.actorUserId,
         startedAt

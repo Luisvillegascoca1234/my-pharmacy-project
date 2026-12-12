@@ -16,6 +16,7 @@ import type {
   StockPlanningFilters,
   StockPlanningProductRecord
 } from "./stock-planning.types.js";
+import { FORECAST_ENGINE_VERSION } from "./forecasting/forecast-engine.js";
 import { calculateReplenishment } from "./replenishment-engine.js";
 
 export const INITIAL_STOCK_COVERAGE_DAYS = 30;
@@ -299,13 +300,25 @@ function toStockPlanningProduct(
         ? batch.availableQuantity.toNumber()
         : 0
     ), 0);
+  // A saved calculation is evidence of that run, not a live inventory reading.
+  const inputsChanged = Boolean(persistedRecommendation && (
+    Math.abs(currentUsableStock.toNumber() - usableStock - expiryRiskStock) > 0.0001 ||
+    persistedRecommendation.criticality !== product.stockCriticality ||
+    persistedRecommendation.preferredPresentation?.id !== preferredPresentation?.id ||
+    persistedRecommendation.preferredPresentation?.conversionFactor !== preferredPresentation?.conversionFactor ||
+    persistedRecommendation.draftPurchaseCount !== product.purchaseContext.draftCount ||
+    persistedRecommendation.draftPurchaseQuantity !== product.purchaseContext.draftQuantity.toNumber() ||
+    forecastPoints.length !== (product.stockCoverageDays ?? globalCoverageDays) ||
+    (forecast?.maturity !== "no_observed_demand" &&
+      Math.abs(persistedRecommendation.targetStock - Math.max(product.minimumStock.toNumber(), persistedRecommendation.demandQuantile)) > 0.0001)
+  ));
   const risks = buildRisks({
     criticality: persistedRecommendation?.criticality ?? product.stockCriticality,
     usableStock,
     centralDemand: forecastRecommendation?.centralDemand ?? 0,
     suggestedQuantity: recommendationResult.quantityBase,
     expiryRiskStock,
-    stale
+    stale: stale || inputsChanged || Boolean(forecast && forecast.engineVersion !== FORECAST_ENGINE_VERSION)
   });
   const executionId = forecast?.executionId ?? "cold-start";
   const alerts = buildRecommendationAlerts({
@@ -427,7 +440,7 @@ function buildRecommendationAlerts(input: {
     add("critical_stockout", "critical", "El producto crítico podría agotarse durante el período de cobertura.");
   }
   if (input.risks.includes("replenishment")) {
-    add("replenishment", "high", "El producto requiere reabastecimiento.");
+    add("replenishment", "high", "Revise el faltante y la presentación de compra antes de reponer.");
   }
   if (input.risks.includes("stale")) {
     add("stale_calculation", "high", "El último cálculo de planificación de stock está desactualizado.");

@@ -12,6 +12,8 @@ function isAbortError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
 }
 
+let detailRequest = 0;
+
 export const useStockPlanningStore = create<StockPlanningStore>()(
   devtools(
     (set, get) => ({
@@ -22,6 +24,7 @@ export const useStockPlanningStore = create<StockPlanningStore>()(
       },
 
       clearDetail() {
+        detailRequest++;
         set({
           detailData: null,
           detailError: null,
@@ -30,12 +33,14 @@ export const useStockPlanningStore = create<StockPlanningStore>()(
       },
 
       async loadDetail(productId, executionId, signal) {
-        set({ detailError: null, detailStatus: "loading" }, false, "detail:load:start");
+        const request = ++detailRequest;
+        set({ detailData: null, detailError: null, detailStatus: "loading" }, false, "detail:load:start");
         try {
           const detailData = await stockPlanningFacade.getProductDetail(productId, executionId, signal);
+          if (request !== detailRequest) return;
           set({ detailData, detailError: null, detailStatus: "success" }, false, "detail:load:success");
         } catch (error) {
-          if (isAbortError(error)) return;
+          if (request !== detailRequest || isAbortError(error)) return;
           set({
             detailError: createStockPlanningDataError(error),
             detailStatus: "error"
@@ -87,6 +92,7 @@ export const useStockPlanningStore = create<StockPlanningStore>()(
       },
 
       reset() {
+        detailRequest++;
         set(initialStockPlanningState, false, "reset");
       },
 

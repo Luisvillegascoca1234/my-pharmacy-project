@@ -70,8 +70,8 @@ export function ForecastConfidenceGuide() {
         />
         <ConfidenceFactor
           icon={ScanSearch}
-          title="Amplitud"
-          description="Separación entre los límites de la banda predictiva central del 80%."
+          title="Periodo de compra"
+          description="El error compara las unidades previstas y observadas en el plazo de reposición."
         />
       </CardContent>
     </Card>
@@ -196,7 +196,7 @@ export function ForecastQualityCell({
       <p>
         Error absoluto:{" "}
         <span className="font-medium">
-          {decimalFormatter.format(forecast.metrics.meanAbsoluteError)} {product.baseUnitAbbreviation}/día
+          {decimalFormatter.format(forecast.metrics.meanAbsoluteError)} {product.baseUnitAbbreviation}/{forecast.engineVersion === "four-week-forecast-v2" ? "periodo" : "día"}
         </span>
       </p>
       <p>
@@ -206,7 +206,7 @@ export function ForecastQualityCell({
       <p>
         Sesgo:{" "}
         <span className="font-medium">
-          {decimalFormatter.format(forecast.metrics.bias)} {product.baseUnitAbbreviation}/día
+          {decimalFormatter.format(forecast.metrics.bias)} {product.baseUnitAbbreviation}/{forecast.engineVersion === "four-week-forecast-v2" ? "periodo" : "día"}
         </span>
       </p>
       <p>

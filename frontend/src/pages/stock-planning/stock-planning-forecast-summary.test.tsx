@@ -118,7 +118,7 @@ describe("stock planning forecast communication", () => {
     expect(container.textContent).toContain("Datos disponibles");
     expect(container.textContent).toContain("Desempeño");
     expect(container.textContent).toContain("Días sin stock");
-    expect(container.textContent).toContain("Amplitud");
+    expect(container.textContent).toContain("Periodo de compra");
   });
 
   it("keeps the configured reference explicit when no forecast is enabled", async () => {

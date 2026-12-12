@@ -56,7 +56,7 @@ describe("explainable forecast engine", () => {
     expect(result.confidence).toEqual(confidence);
   });
 
-  it("excludes censored zeroes, retains the baseline unless a candidate improves it, and is deterministic", () => {
+  it("excludes censored zeroes and is deterministic", () => {
     const points = series(180, (index) => index % 7 === 0 ? 20 : 2)
       .map((point, index) => index % 23 === 0 ? { ...point, netDemand: 0, censored: true } : point);
     const first = forecastDemand(points, 30);
@@ -71,9 +71,22 @@ describe("explainable forecast engine", () => {
 
   it("uses the simple baseline when candidates tie", () => {
     const result = forecastDemand(series(120, () => 4), 30);
-    expect(result.model).toBe("recent_naive");
-    expect(result.warnings).toContain("baseline_retained");
-    expect(result.confidence).toBe("low");
+    expect(result.model).toBe("moving_average");
+    expect(result.metrics.meanAbsoluteError).toBe(0);
+    expect(result.forecast[0]?.central).toBe(4);
+  });
+
+  it("averages four matching weekdays and evaluates totals without leakage", () => {
+    const weekly = forecastDemand(series(84, index => index % 7 === 0 ? 7 : 0), 30);
+    expect(weekly.model).toBe("seasonal_naive_weekly");
+    expect(weekly.forecast[0]?.central).toBe(7);
+    expect(weekly.metrics.meanAbsoluteError).toBe(0);
+    expect(weekly.metrics.evaluatedPoints).toBe(4);
+  });
+
+  it("does not infer zero demand from a month without availability", () => {
+    const input = series(90, () => 3).map((point, index) => ({ ...point, censored: index >= 62 }));
+    expect(forecastDemand(input, 30).maturity).toBe("no_history");
   });
 
   it("keeps censored dates in the calendar without scoring their unknown demand", () => {

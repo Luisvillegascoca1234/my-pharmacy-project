@@ -28,7 +28,7 @@ export const inventoryNavigation: ContextNavigationItem[] = [
 ];
 
 export const purchasingNavigation: ContextNavigationItem[] = [
-  { label: "Qué comprar", path: "/stock-planning" },
+  { label: "Predicción y reposición", path: "/stock-planning" },
   { label: "Compras", path: "/purchases" },
   { label: "Proveedores", path: "/suppliers" }
 ];

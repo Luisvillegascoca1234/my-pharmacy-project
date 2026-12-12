@@ -45,10 +45,10 @@ export function calculateReplenishment(input: ReplenishmentInput): Replenishment
   const safetyStock = Math.max(0, demandQuantile - centralDemand);
   const targetStock = Math.max(input.minimumStock, demandQuantile);
   const stock = simulateFefo(input.businessDate, forecast, input.batches);
-  const unroundedSuggestion = Math.max(0, targetStock - stock.usableStock);
+  const unroundedSuggestion = Math.max(0, Math.round((targetStock - stock.usableStock) * 1e6) / 1e6);
   const suggestedQuantity = input.presentationFactor
     ? roundUpToMultiple(unroundedSuggestion, input.presentationFactor)
-    : unroundedSuggestion;
+    : Math.ceil(unroundedSuggestion);
 
   return {
     centralDemand,
@@ -139,7 +139,7 @@ function compareBatchesFefo(first: ReplenishmentBatch, second: ReplenishmentBatc
 
 function roundUpToMultiple(quantity: number, multiple: number) {
   if (quantity === 0) return 0;
-  return Math.ceil((quantity - Number.EPSILON) / multiple) * multiple;
+  return Math.ceil(Number((quantity / multiple).toFixed(9))) * multiple;
 }
 
 function assertInput(input: ReplenishmentInput) {

@@ -622,7 +622,7 @@ function buildScenarioPlan(source: SyntheticScenario, asOf: string): PredictionS
     productId,
     productUnitId: `prediction-product-unit-${kind}`,
     internalCode: `${PREDICTION_PREFIX}${kind.toUpperCase().replace("_", "-")}`,
-    commercialName: `Producto predictivo ${displayKind(kind)}`,
+    commercialName: `Ejemplo · ${displayKind(kind)}`,
     minimumStock: kind === "no_demand" ? 0 : kind === "stockout" ? 80 : 40,
     coverageDays: kind === "growing" || kind === "outbreak" ? 45 : 30,
     criticality: kind === "stockout" ? "critical" : kind === "growing" || kind === "outbreak" ? "high" : "normal",
@@ -654,13 +654,13 @@ function buildStockoutReceipts(source: SyntheticScenario, finalBuffer: number) {
 
 function displayKind(kind: SyntheticScenarioKind) {
   return {
-    stable: "estable",
-    weekly: "semanal",
-    intermittent: "intermitente",
-    growing: "creciente",
-    no_demand: "sin demanda",
-    stockout: "con quiebres",
-    outbreak: "con brote"
+    stable: "Ventas regulares",
+    weekly: "Ventas por día de la semana",
+    intermittent: "Ventas esporádicas",
+    growing: "Ventas en aumento",
+    no_demand: "Sin ventas",
+    stockout: "Días sin existencias",
+    outbreak: "Aumento puntual de ventas"
   }[kind];
 }
 

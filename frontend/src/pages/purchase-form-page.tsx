@@ -357,8 +357,11 @@ export function PurchaseFormPage({ mode }: PurchaseFormPageProps) {
 
     purchases.setDraftField("supplierId", supplierId);
     purchases.setDraftItemField(0, "productId", productId);
-    purchases.setDraftItemField(0, "unitId", getConfiguredUnits(product)[0]?.unitId ?? "");
-    purchases.setDraftItemField(0, "quantity", Number.isFinite(quantity) && quantity > 0 ? quantity : 1);
+    const unitId = searchParams.get("unitId") ?? product.baseUnitId;
+    const unit = getConfiguredUnits(product).find(option => option.unitId === unitId);
+    if (!unit || !Number.isFinite(quantity) || quantity <= 0) return;
+    purchases.setDraftItemField(0, "unitId", unit.unitId);
+    purchases.setDraftItemField(0, "quantity", Number((quantity / unit.conversionFactor).toFixed(6)));
     prefillApplied.current = true;
   }, [activeProducts, activeSuppliers, isCreateMode, searchParams]);
 

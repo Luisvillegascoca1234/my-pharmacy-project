@@ -63,8 +63,8 @@ Todos usan la contraseña `admin`.
 | `pnpm dev:services` | Levanta únicamente PostgreSQL y espera a que esté disponible. |
 | `pnpm dev:prepare` | Genera Prisma, aplica migraciones y ejecuta el seed operativo. |
 | `pnpm dev:apps` | Levanta backend, aplicación web y documentación sin preparar la base. |
-| `pnpm --filter @pharmacy-pos/backend seed:stock-planning-prediction -- --as-of=2026-07-23 --seed=20260723` | Agrega historia sintética persistente para probar el motor predictivo. |
-| `pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-of=2026-07-23 --seed=20260723` | Reconstruye toda la base y la deja preparada para probar predicción y análisis. |
+| `pnpm --filter @pharmacy-pos/backend seed:stock-planning-prediction -- --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260723` | Agrega historia sintética persistente para probar el motor predictivo. |
+| `pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260723` | Reconstruye toda la base y la deja preparada para probar predicción y análisis. |
 | `pnpm build` | Compila todos los paquetes y aplicaciones. |
 | `pnpm typecheck` | Comprueba los tipos TypeScript de todo el proyecto. |
 
@@ -107,7 +107,7 @@ pnpm dev:prepare
 Cuando necesites presentar el sistema con una farmacia que ya tiene historia operativa, ejecuta:
 
 ```powershell
-pnpm --filter @pharmacy-pos/backend seed:realistic -- --as-of=2026-08-27 --seed=20260826
+pnpm --filter @pharmacy-pos/backend seed:realistic -- --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260826
 ```
 
 > **Advertencia:** este comando reconstruye primero los datos operativos. Úsalo solamente en desarrollo o sobre una base aislada de pruebas.
@@ -136,7 +136,7 @@ La fecha `--as-of` permite mover todo el escenario a la fecha de la presentació
 Este seed agrega historia comercial sintética sobre una base que ya fue preparada con el seed operativo:
 
 ```powershell
-pnpm --filter @pharmacy-pos/backend seed:stock-planning-prediction -- --as-of=2026-07-23 --seed=20260723
+pnpm --filter @pharmacy-pos/backend seed:stock-planning-prediction -- --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260723
 ```
 
 Parámetros obligatorios:
@@ -168,7 +168,7 @@ Este es el recorrido recomendado cuando no necesitas conservar ningún dato:
 
 ```powershell
 pnpm dev:services
-pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-of=2026-07-23 --seed=20260723
+pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260723
 pnpm dev:apps
 ```
 
@@ -185,6 +185,16 @@ El comando `db:reset:prediction`:
 La bandera `--confirm-reset` es obligatoria porque la operación es destructiva. El comando está bloqueado cuando `NODE_ENV=production`.
 
 > Después de preparar la base predictiva usa `pnpm dev:apps`, no `pnpm dev`: el segundo volvería a ejecutar el seed operativo general y alteraría la historia recién cargada.
+
+### Comparación de pronósticos sin base de datos
+
+Con Node.js 22.13 o posterior y el historial de Git que contiene el commit `6661b39`, ejecuta desde la raíz:
+
+```powershell
+node --experimental-strip-types backend/src/scripts/compare-forecasts.mjs
+```
+
+La salida indica el escenario, el número de pronósticos y el error absoluto medio de los motores anterior y actual. El cálculo usa 250 series simuladas, tres periodos de 30 días y la semilla 20260723. No modifica la farmacia. En una instalación con resultados antiguos, el superadministrador puede generar una nueva ejecución desde **Predicción y reposición → Administración y análisis → Recalcular ahora**.
 
 ### Generador sintético de planificación de stock
 
@@ -337,7 +347,7 @@ Recuerda que este comando aplica migraciones y reinicia los datos operativos med
 Es el comportamiento esperado cuando solo se ejecutó el seed operativo. La referencia de reposición no es una predicción. Para cargar historia comercial reproducible, usa:
 
 ```powershell
-pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-of=2026-07-23 --seed=20260723
+pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260723
 ```
 
 Después inicia las aplicaciones, ingresa como Superadmin y selecciona **Recalcular ahora**.
