@@ -3,12 +3,23 @@ import type { Prisma } from "@prisma/client";
 import "../src/config/env.js";
 import { prisma } from "../src/infrastructure/prisma/prisma.client.js";
 import { StockPlanningExecutionRepository } from "../src/modules/stock-planning/stock-planning-execution.repository.js";
-import { StockPlanningExecutionService } from "../src/modules/stock-planning/stock-planning-execution.service.js";
+import { seedBase } from "./seed.js";
+import { businessDate, latestScheduledAt, StockPlanningExecutionService } from "../src/modules/stock-planning/stock-planning-execution.service.js";
 import { ForecastService } from "../src/modules/stock-planning/forecasting/forecast.service.js";
 
 const PRODUCT_COUNT = 250;
 const HISTORY_DAYS = 730;
-const USER_COUNT = 5;
+const USER_COUNT = 7;
+const TODAY_SALES = 12;
+const FOLIC_ACID = 19;
+const NEW_PRODUCT = 241;
+const EXPIRED_LOTS = new Set([21, 22]);
+// A regular demand pattern makes both a shortage and sufficient stock visible.
+const regularSales = [
+  { productIndex: 0, quantity: 4 },
+  { productIndex: 5, quantity: 3 },
+  { productIndex: 27, quantity: 1 }
+];
 const CUSTOMER_COUNT = 100;
 const TARGET_SALE_COUNT = 10_000;
 const SEED_PASSWORD = "admin";
@@ -147,9 +158,29 @@ type MutableBatch = {
 };
 
 async function main() {
-  const options = parseArguments(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  const options = parseArguments(args);
+  const now = new Date();
+  const referenceTime = options.asOf === businessDate(now).toISOString().slice(0, 10)
+    ? now
+    : atHour(dateOnly(options.asOf), 19, 0);
+
+  if (args.includes("--if-empty")) {
+    if (await prisma.user.count() || await prisma.product.count() || await prisma.supplier.count()) {
+      console.log("Existing pharmacy data preserved. Skipping the development seed.");
+      return;
+    }
+    await seedBase(false);
+  } else if (args.includes("--reset")) {
+    await seedBase(true);
+  }
   const random = createRandom(options.seed);
   const asOf = dateOnly(options.asOf);
+  // Compress today's events into the elapsed trading day, including early starts.
+  const midnight = atHour(asOf, 0, 0).getTime();
+  const elapsed = referenceTime.getTime() - midnight;
+  const slot = Math.min(5 * 60_000, elapsed / 60);
+  const todayAt = (step: number) => new Date(midnight + elapsed - (60 - step) * slot);
   const historyStart = addDays(asOf, -(HISTORY_DAYS - 1));
   const passwordHash = await bcrypt.hash(SEED_PASSWORD, 12);
 
@@ -218,7 +249,7 @@ async function main() {
     stockCoverageDays: product.coverageDays,
     salePrice: product.salePrice,
     status: product.index >= 242 ? "inactive" : "active",
-    createdAt: addDays(historyStart, -90 + (product.index % 45))
+    createdAt: product.index === NEW_PRODUCT ? todayAt(47) : addDays(historyStart, -90 + (product.index % 45))
   }));
 
   const productUnitRows: Prisma.ProductUnitCreateManyInput[] = [];
@@ -250,7 +281,7 @@ async function main() {
     shift: number;
     weight: number;
   }> = [];
-  for (let dayIndex = 0; dayIndex < HISTORY_DAYS; dayIndex += 1) {
+  for (let dayIndex = 0; dayIndex < HISTORY_DAYS - 1; dayIndex += 1) {
     const day = addDays(historyStart, dayIndex);
     const isSunday = day.getUTCDay() === 0;
     const shiftCount = isSunday ? 1 : 2;
@@ -265,7 +296,7 @@ async function main() {
       });
     }
   }
-  const salesByShift = distributeTotalByWeight(shiftPlans.map((plan) => plan.weight), TARGET_SALE_COUNT);
+  const salesByShift = distributeTotalByWeight(shiftPlans.map((plan) => plan.weight), TARGET_SALE_COUNT - TODAY_SALES);
 
   const sessionPlans: Array<{
     id: string;
@@ -285,9 +316,8 @@ async function main() {
       const historical = dayIndex < 500 && historicalSellerIds.length > 0;
       const sellerPool = historical ? allSellerIds : activeSellerIds;
       const sellerId = sellerPool[(dayIndex * 2 + shift * 7) % sellerPool.length]!;
-      const openedAt = atHour(day, shift === 0 ? 7 : 14, randomInt(random, 0, 20));
-      const isCurrentOpenSession = shiftPlanIndex === shiftPlans.length - 1;
-      const closedAt = isCurrentOpenSession ? null : atHour(day, shift === 0 ? 14 : 21, randomInt(random, 0, 35));
+      const openedAt = atHour(day, shift === 0 ? 7 : 14, randomInt(random, 11, 20));
+      const closedAt = atHour(day, shift === 0 ? 14 : 21, randomInt(random, 0, 10));
       const currentSessionIndex = sessionIndex;
       sessionPlans.push({
         id: `cash-session-${String(currentSessionIndex).padStart(5, "0")}`,
@@ -302,13 +332,17 @@ async function main() {
       for (let position = 0; position < salesInShift; position += 1) {
         saleIndex += 1;
         const statusRoll = random();
-        const status = statusRoll < 0.012 ? "cancelled" : statusRoll < 0.02 ? "returned" : "confirmed";
+        const regular = shift === 0 && position === 0 && dayIndex >= HISTORY_DAYS - 180;
+        const status = regular ? "confirmed" : statusRoll < 0.012 ? "cancelled" : statusRoll < 0.02 ? "returned" : "confirmed";
         const itemCount = randomInt(random, 1, 4);
-        const usedProducts = new Set<number>();
-        const lines: PlannedLine[] = [];
+        const lines: PlannedLine[] = regular ? [...regularSales] : [];
+        const usedProducts = new Set(lines.map((line) => line.productIndex));
         while (lines.length < itemCount) {
           const productIndex = chooseProductIndex(random, day);
-          if (usedProducts.has(productIndex)) continue;
+          if (usedProducts.has(productIndex) || productIndex >= 240) continue;
+          if (dayIndex >= HISTORY_DAYS - 180 && regularSales.some((line) => line.productIndex === productIndex)) continue;
+          if (productIndex === FOLIC_ACID && dayIndex >= HISTORY_DAYS - 60) continue;
+          if (EXPIRED_LOTS.has(productIndex) && dayIndex >= HISTORY_DAYS - 7) continue;
           usedProducts.add(productIndex);
           lines.push({
             productIndex,
@@ -320,13 +354,41 @@ async function main() {
           index: saleIndex,
           sessionIndex: currentSessionIndex,
           sellerId,
-          confirmedAt: atHour(day, shiftStartHour + randomInt(random, 0, 5), randomInt(random, 0, 59)),
+          confirmedAt: atHour(day, shiftStartHour + randomInt(random, 0, 5), randomInt(random, 0, 49)),
           status,
           lines
         });
       }
   }
 
+  // One closed till for returns, then one open till for each published login.
+  const operators = [staff[3]!, staff[2]!, staff[1]!, staff[0]!];
+  for (const [index, user] of operators.entries()) {
+    sessionIndex += 1;
+    const start = 2 + index * 12;
+    sessionPlans.push({
+      id: `cash-session-${String(sessionIndex).padStart(5, "0")}`,
+      index: sessionIndex,
+      sellerId: user.id,
+      openedAt: todayAt(start),
+      closedAt: index === 0 ? todayAt(start + 10) : null,
+      initialAmount: 200,
+      expectedAmount: 0
+    });
+    for (let position = 0; position < 3; position++) {
+      salePlans.push({
+        index: ++saleIndex,
+        sessionIndex,
+        sellerId: user.id,
+        confirmedAt: todayAt(start + 2 + position * 3),
+        status: position !== 0 ? "confirmed" : index === 0 ? "returned" : "cancelled",
+        lines: [{ productIndex: 32 + index * 3 + position, quantity: position + 1 }]
+      });
+    }
+  }
+
+  salePlans.sort((a, b) => a.confirmedAt.getTime() - b.confirmedAt.getTime());
+  salePlans.forEach((sale, index) => { sale.index = index + 1; });
   if (salePlans.length !== TARGET_SALE_COUNT) {
     throw new Error(`Expected ${TARGET_SALE_COUNT} planned sales, received ${salePlans.length}.`);
   }
@@ -357,15 +419,16 @@ async function main() {
         totalAmount: 0,
         createdByUserId: adminIds[(waveIndex + supplierIndex) % adminIds.length]!,
         receivedByUserId: adminIds[(waveIndex + supplierIndex + 1) % adminIds.length]!,
-        receivedAt: atHour(waveStarts[waveIndex]!, 9, 30),
+        receivedAt: atHour(waveStarts[waveIndex]!, 6, 30),
         notes: "Reposición periódica según rotación y cobertura de inventario.",
         receiveNotes: "Mercadería verificada contra documento y fechas de vencimiento.",
-        createdAt: atHour(waveStarts[waveIndex]!, 8, 15)
+        createdAt: atHour(waveStarts[waveIndex]!, 6, 0)
       });
     }
   }
 
   for (const product of products) {
+    if (product.index === NEW_PRODUCT) continue;
     for (let waveIndex = 0; waveIndex < waveStarts.length; waveIndex += 1) {
       const purchaseId = `purchase-${waveIndex + 1}-${String(product.supplierIndex + 1).padStart(2, "0")}`;
       const purchaseItemId = `purchase-item-${String(product.index + 1).padStart(4, "0")}-${waveIndex + 1}`;
@@ -376,27 +439,29 @@ async function main() {
         : product.index < 17 ? 0 : randomInt(random, 2, 8);
       const originalQuantity = demandByProductAndWave[product.index]![waveIndex]! + targetStock + 8;
       const baseUnitCost = money(product.baseUnitCost * (1 + waveIndex * 0.035));
-      const expirationDays = isLastWave && product.index >= 17 && product.index < 27
-        ? randomInt(random, 10, 55)
+      const expirationDays = isLastWave && EXPIRED_LOTS.has(product.index) ? -3
+        : isLastWave && product.index >= 17 && product.index < 27 && product.index !== FOLIC_ACID
+        ? randomInt(random, 10, 25)
         : 150 + waveIndex * 240 + randomInt(random, 60, 240);
       const expirationDate = addDays(asOf, expirationDays);
-      const unitQuantity = Math.ceil(originalQuantity / product.family.restockFactor);
+      const fullCases = originalQuantity % product.family.restockFactor === 0;
+      const factor = fullCases ? product.family.restockFactor : 1;
       const lineTotal = money(originalQuantity * baseUnitCost);
       purchaseItemRows.push({
         id: purchaseItemId,
         purchaseId,
         productId: product.id,
-        unitId: requireUnit(unitByAbbreviation, "CJ").id,
-        quantity: unitQuantity,
-        unitCost: money(baseUnitCost * product.family.restockFactor),
-        conversionFactor: product.family.restockFactor,
+        unitId: requireUnit(unitByAbbreviation, fullCases ? "CJ" : product.family.baseUnit).id,
+        quantity: originalQuantity / factor,
+        unitCost: money(baseUnitCost * factor),
+        conversionFactor: factor,
         baseQuantity: originalQuantity,
         baseUnitCost,
         lineTotal,
         isInventoryTracked: true,
         batchNumber: `LT-${String(product.index + 1).padStart(4, "0")}-${waveIndex + 1}-${String(waveStarts[waveIndex]!.getUTCFullYear()).slice(-2)}`,
         expirationDate,
-        createdAt: atHour(waveStarts[waveIndex]!, 9, 30)
+        createdAt: atHour(waveStarts[waveIndex]!, 6, 30)
       });
       purchaseTotals.set(purchaseId, money((purchaseTotals.get(purchaseId) ?? 0) + lineTotal));
       const batch: MutableBatch = {
@@ -404,7 +469,7 @@ async function main() {
         productIndex: product.index,
         productId: product.id,
         purchaseItemId,
-        receivedAt: atHour(waveStarts[waveIndex]!, 9, 30),
+        receivedAt: atHour(waveStarts[waveIndex]!, 6, 30),
         expirationDate,
         batchNumber: `LT-${String(product.index + 1).padStart(4, "0")}-${waveIndex + 1}-${String(waveStarts[waveIndex]!.getUTCFullYear()).slice(-2)}`,
         originalQuantity,
@@ -423,9 +488,9 @@ async function main() {
         referenceType: "purchase",
         referenceId: purchaseId,
         referenceItemId: purchaseItemId,
-        actorUserId: adminIds[(waveIndex + product.supplierIndex) % adminIds.length]!,
+        actorUserId: adminIds[(waveIndex + product.supplierIndex + 1) % adminIds.length]!,
         reason: "Recepción de compra con control de lote y vencimiento.",
-        createdAt: atHour(waveStarts[waveIndex]!, 9, 30)
+        createdAt: atHour(waveStarts[waveIndex]!, 6, 30)
       });
     }
   }
@@ -448,6 +513,13 @@ async function main() {
   for (const sale of salePlans) {
     const saleId = `sale-${String(sale.index).padStart(7, "0")}`;
     const session = sessionPlans[sale.sessionIndex - 1]!;
+    const saleDay = businessDate(sale.confirmedAt);
+    const today = sale.index > TARGET_SALE_COUNT - TODAY_SALES;
+    const reversedAt = sale.status === "returned"
+      ? today ? todayAt(13) : addMinutes(session.closedAt!, 15)
+      : sale.status === "cancelled"
+        ? new Date(sale.confirmedAt.getTime() + (today ? slot : 8 * 60_000))
+        : null;
     let totalAmount = 0;
     let totalCost = 0;
     const allocationsForReturn: Array<{
@@ -465,7 +537,7 @@ async function main() {
       let remaining = line.quantity;
       let itemCost = 0;
       const eligibleBatches = mutableBatches
-        .filter((batch) => batch.productIndex === line.productIndex && batch.status !== "blocked" && batch.receivedAt <= sale.confirmedAt && batch.availableQuantity > 0)
+        .filter((batch) => batch.productIndex === line.productIndex && batch.status !== "blocked" && batch.receivedAt <= sale.confirmedAt && batch.expirationDate >= saleDay && batch.availableQuantity > 0)
         .sort((left, right) => left.expirationDate.getTime() - right.expirationDate.getTime());
       for (const batch of eligibleBatches) {
         if (remaining === 0) break;
@@ -544,7 +616,7 @@ async function main() {
       totalCost,
       totalMargin: money(totalAmount - totalCost),
       confirmedAt: sale.confirmedAt,
-      cancelledAt: sale.status === "cancelled" ? addMinutes(sale.confirmedAt, 8) : null,
+      cancelledAt: sale.status === "cancelled" ? reversedAt : null,
       cancelReason: sale.status === "cancelled" ? "Error de digitación detectado antes del cierre de caja." : null,
       createdAt: sale.confirmedAt
     });
@@ -559,15 +631,16 @@ async function main() {
       refundAmount: sale.status === "returned" ? totalAmount : null,
       status: paymentStatus,
       paidAt: sale.confirmedAt,
-      reversedAt: sale.status === "confirmed" ? null : addMinutes(sale.confirmedAt, sale.status === "cancelled" ? 8 : 180),
+      reversedAt,
       createdAt: sale.confirmedAt
     });
 
-    if (sale.status === "confirmed") session.expectedAmount += totalAmount;
+    // Returns happen after the till has closed and do not change its counted cash.
+    if (sale.status !== "cancelled") session.expectedAmount += totalAmount;
 
     if (sale.status === "cancelled" || sale.status === "returned") {
       const reversalType = sale.status === "cancelled" ? "sale_cancelled" : "sale_returned";
-      const reversalDate = addMinutes(sale.confirmedAt, sale.status === "cancelled" ? 8 : 180);
+      const reversalDate = reversedAt!;
       const returnId = `sale-return-${sale.index}`;
       if (sale.status === "returned") {
         returnRows.push({
@@ -619,10 +692,12 @@ async function main() {
       }
     }
 
-    if (sale.status === "confirmed" && sale.index % 11 === 0) {
+    const prepareInvoice = today ? (TARGET_SALE_COUNT - sale.index) % 3 === 1 : sale.index % 11 === 0;
+    if (sale.status === "confirmed" && prepareInvoice) {
       preparedInvoiceNumber += 1;
       const invoiceId = `prepared-invoice-${preparedInvoiceNumber}`;
-      const cancelled = preparedInvoiceNumber % 19 === 0;
+      const cancelled = today ? sale.index === TARGET_SALE_COUNT - 10 : preparedInvoiceNumber % 19 === 0;
+      const preparedAt = today ? new Date(sale.confirmedAt.getTime() + slot) : addMinutes(sale.confirmedAt, 5);
       const invoiceCustomer = preparedInvoiceNumber % 2 === 0
         ? invoiceCustomers[(Math.floor(preparedInvoiceNumber / 2) - 1) % invoiceCustomers.length]!
         : null;
@@ -642,11 +717,11 @@ async function main() {
         customerBusinessName: invoiceCustomer?.[0] ?? "Consumidor final",
         fiscalNotes: "Factura preparada interna. No constituye emisión fiscal SIAT.",
         totalAmount,
-        preparedAt: addMinutes(sale.confirmedAt, 5),
-        cancelledAt: cancelled ? addMinutes(sale.confirmedAt, 30) : null,
+        preparedAt,
+        cancelledAt: cancelled ? today ? todayAt(11) : addMinutes(sale.confirmedAt, 30) : null,
         cancelledByUserId: cancelled ? adminIds[preparedInvoiceNumber % adminIds.length]! : null,
         cancelReason: cancelled ? "Datos fiscales proporcionados de forma incorrecta." : null,
-        createdAt: addMinutes(sale.confirmedAt, 5)
+        createdAt: preparedAt
       });
       for (const [lineIndex, line] of sale.lines.entries()) {
         const product = products[line.productIndex]!;
@@ -666,14 +741,15 @@ async function main() {
           unitPrice: product.salePrice,
           quantity: line.quantity,
           subtotal: money(product.salePrice * line.quantity),
-          createdAt: addMinutes(sale.confirmedAt, 5)
+          createdAt: preparedAt
         });
       }
     }
   }
 
-  for (const product of products.slice(0, 17)) {
-    const targetQuantity = product.index < 5 ? 0 : Math.max(1, Math.floor(product.minimumStock * 0.45));
+  for (const product of [...products.slice(0, 17), products[FOLIC_ACID]!]) {
+    const targetQuantity = product.index === FOLIC_ACID ? 26
+      : product.index < 5 ? 0 : Math.max(1, Math.floor(product.minimumStock * 0.45));
     const productBatches = mutableBatches
       .filter((batch) => batch.productIndex === product.index && batch.availableQuantity > 0)
       .sort((left, right) => left.expirationDate.getTime() - right.expirationDate.getTime());
@@ -694,7 +770,7 @@ async function main() {
         differenceQuantity: -adjustmentQuantity,
         reason: product.index < 5 ? "Conteo físico: producto agotado en estantería y depósito." : "Conteo físico de cierre con diferencia documentada.",
         actorUserId: adminIds[product.index % adminIds.length]!,
-        createdAt: atHour(asOf, 6, 45)
+        createdAt: todayAt(53)
       });
       inventoryMovementRows.push({
         id: `inventory-movement-${adjustmentId}`,
@@ -707,7 +783,53 @@ async function main() {
         referenceId: adjustmentId,
         actorUserId: adminIds[product.index % adminIds.length]!,
         reason: product.index < 5 ? "Regularización por agotado verificado." : "Regularización posterior a conteo físico.",
-        createdAt: atHour(asOf, 6, 45)
+        createdAt: todayAt(53)
+      });
+    }
+  }
+
+  // One untouched receipt can be reversed. The other orders can be opened and received.
+  const orderProducts = [NEW_PRODUCT, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 14];
+  for (const [index, productIndex] of orderProducts.entries()) {
+    const product = products[productIndex]!;
+    const status = index === 0 ? "received" : index <= 7 ? "draft" : "cancelled";
+    const purchaseDate = addDays(asOf, Math.min(0, 1 - index));
+    const createdAt = index === 0 ? todayAt(48) : index === 1 ? todayAt(55) : atHour(purchaseDate, 10, 0);
+    const factor = product.family.restockFactor;
+    const quantity = 1 + index % 3;
+    const baseQuantity = quantity * factor;
+    const baseUnitCost = product.baseUnitCost;
+    const unitCost = money(baseUnitCost * factor);
+    const totalAmount = money(unitCost * quantity);
+    const purchaseId = `purchase-order-${index}`;
+    const purchaseItemId = `${purchaseId}-item`;
+    const batchNumber = `LT-PED-${index + 1}`;
+    const expirationDate = addDays(asOf, 400 + index);
+    const receivedAt = status === "received" ? todayAt(51) : null;
+    const productId = product.id;
+    purchaseItemRows.push({
+      id: purchaseItemId, purchaseId, productId, unitId: requireUnit(unitByAbbreviation, "CJ").id,
+      quantity, unitCost, conversionFactor: factor, baseQuantity, baseUnitCost, lineTotal: totalAmount,
+      isInventoryTracked: true, batchNumber, expirationDate, createdAt
+    });
+    purchaseRows.push({
+      id: purchaseId, supplierId: supplierRows[product.supplierIndex]!.id!, purchaseDate, status, totalAmount,
+      createdByUserId: adminIds[index % adminIds.length]!, receivedAt, createdAt,
+      receivedByUserId: receivedAt ? adminIds[1]! : null,
+      cancelledAt: status === "cancelled" ? addDays(createdAt, 1) : null,
+      notes: receivedAt ? "Primer ingreso del producto." : "Pedido de reposición por caja.",
+      cancelReason: status === "cancelled" ? "Proveedor sin disponibilidad para la fecha requerida." : null
+    });
+    if (receivedAt) {
+      mutableBatches.push({
+        id: "batch-new", purchaseItemId, productIndex, productId, originalQuantity: baseQuantity,
+        availableQuantity: baseQuantity, baseUnitCost, batchNumber, expirationDate, status: "active", receivedAt
+      });
+      inventoryMovementRows.push({
+        id: "movement-new", batchId: "batch-new", productId, type: "purchase_received",
+        quantityBase: baseQuantity, unitCostBase: baseUnitCost, referenceType: "purchase",
+        referenceId: purchaseId, referenceItemId: purchaseItemId, actorUserId: adminIds[1]!,
+        createdAt: receivedAt, reason: "Recepción del primer lote."
       });
     }
   }
@@ -725,13 +847,13 @@ async function main() {
       expirationDate: batch.expirationDate,
       status: batch.status,
       createdAt: batch.receivedAt,
-      updatedAt: asOf
+      updatedAt: referenceTime
     });
   }
 
   for (const session of sessionPlans) {
     const expectedAmount = money(session.initialAmount + session.expectedAmount);
-    const difference = session.closedAt && session.index % 37 === 0 ? (session.index % 2 === 0 ? 1 : -0.5) : 0;
+    const difference = session.closedAt && (session.index % 37 === 0 || session.openedAt >= atHour(asOf, 0, 0)) ? (session.index % 2 === 0 ? 1 : -0.5) : 0;
     cashRows.push({
       id: session.id,
       correlativeNumber: session.index,
@@ -756,20 +878,18 @@ async function main() {
   const recentConfirmedSales = [...salePlans].reverse().filter((sale) => sale.status === "confirmed");
   for (let index = 0; index < 24; index += 1) {
     const status = index < 8 ? "active" : index < 14 ? "expired" : index < 20 ? "discarded" : "converted";
-    const createdAt = addDays(asOf, status === "active" ? -1 : -(4 + index));
-    const product = products[(index * 17 + 3) % products.length]!;
-    const quantity = 1 + (index % 3);
     const cartId = `pending-cart-${String(index + 1).padStart(3, "0")}`;
-    const convertedSale = status === "converted"
-      ? recentConfirmedSales[index - 20]
-      : undefined;
+    const convertedSale = status === "converted" ? recentConfirmedSales[index - 20] : undefined;
+    const createdAt = convertedSale ? addMinutes(convertedSale.confirmedAt, -10)
+      : status === "active" ? todayAt(54 + index / 2) : atHour(addDays(asOf, -(4 + index)), 10, 0);
+    const lines = convertedSale?.lines ?? [{ productIndex: 50 + index, quantity: 1 + (index % 3) }];
     pendingCartRows.push({
       id: cartId,
-      ownerUserId: activeSellerIds[index % activeSellerIds.length]!,
+      ownerUserId: convertedSale?.sellerId ?? staff[index % 5]!.id,
       status,
       name: ["Cotización de tratamiento", "Pedido para recoger", "Consulta de disponibilidad"][index % 3],
       note: "Cotización pendiente; el precio y el stock se validarán nuevamente al momento del cobro.",
-      referenceTotalAmount: money(product.salePrice * quantity),
+      referenceTotalAmount: money(lines.reduce((total, line) => total + products[line.productIndex]!.salePrice * line.quantity, 0)),
       expiresAt: addDays(createdAt, 3),
       expiredAt: status === "expired" ? addDays(createdAt, 3) : null,
       discardedAt: status === "discarded" ? addDays(createdAt, 1) : null,
@@ -778,40 +898,26 @@ async function main() {
       convertedSaleId: status === "converted" && convertedSale ? `sale-${String(convertedSale.index).padStart(7, "0")}` : null,
       createdAt
     });
-    const baseUnit = requireUnit(unitByAbbreviation, product.family.baseUnit);
-    pendingCartItemRows.push({
-      id: `${cartId}-item-1`,
-      pendingCartId: cartId,
-      productId: product.id,
-      internalCode: product.internalCode,
-      barcode: product.barcode,
-      commercialName: product.commercialName,
-      genericName: product.family.genericName,
-      baseUnitId: baseUnit.id,
-      baseUnitName: baseUnit.name,
-      baseUnitAbbreviation: baseUnit.abbreviation,
-      referenceUnitPrice: product.salePrice,
-      quantity,
-      referenceSubtotal: money(product.salePrice * quantity),
-      createdAt
-    });
-  }
-
-  for (let index = 0; index < 12; index += 1) {
-    const status = index < 7 ? "draft" : "cancelled";
-    const purchaseDate = addDays(asOf, -(index * 9 + 2));
-    purchaseRows.push({
-      id: `purchase-pending-${index + 1}`,
-      supplierId: supplierRows[index % supplierRows.length]!.id!,
-      purchaseDate,
-      status,
-      totalAmount: money(350 + index * 87.5),
-      createdByUserId: adminIds[index % adminIds.length]!,
-      cancelledAt: status === "cancelled" ? addDays(purchaseDate, 1) : null,
-      notes: status === "draft" ? "Pedido pendiente de confirmación del proveedor." : "Pedido conservado para trazabilidad.",
-      cancelReason: status === "cancelled" ? "Proveedor sin disponibilidad para la fecha requerida." : null,
-      createdAt: purchaseDate
-    });
+    for (const [lineIndex, { productIndex, quantity }] of lines.entries()) {
+      const product = products[productIndex]!;
+      const baseUnit = requireUnit(unitByAbbreviation, product.family.baseUnit);
+      pendingCartItemRows.push({
+        id: `${cartId}-item-${lineIndex + 1}`,
+        pendingCartId: cartId,
+        productId: product.id,
+        internalCode: product.internalCode,
+        barcode: product.barcode,
+        commercialName: product.commercialName,
+        genericName: product.family.genericName,
+        baseUnitId: baseUnit.id,
+        baseUnitName: baseUnit.name,
+        baseUnitAbbreviation: baseUnit.abbreviation,
+        referenceUnitPrice: product.salePrice,
+        quantity,
+        referenceSubtotal: money(product.salePrice * quantity),
+        createdAt
+      });
+    }
   }
 
   auditRows.push(...staff.map((user, index) => ({
@@ -825,18 +931,27 @@ async function main() {
     userAgent: "Farmacia POS / Administración de usuarios",
     createdAt: addDays(historyStart, -100 + index)
   })));
-  for (let index = 0; index < salePlans.length; index += 97) {
-    const sale = salePlans[index]!;
+  for (const sale of salePlans) {
+    if (sale.index % 97 !== 0 && sale.index <= TARGET_SALE_COUNT - TODAY_SALES) continue;
     auditRows.push({
       id: `audit-sale-${sale.index}`,
       action: sale.status === "cancelled" ? "SALE_CANCELLED" : sale.status === "returned" ? "SALE_RETURNED" : "SALE_CONFIRMED",
-      actorUserId: sale.sellerId,
+      actorUserId: sale.status === "returned" ? adminIds[sale.index % adminIds.length]! : sale.sellerId,
       entityType: "Sale",
       entityId: `sale-${String(sale.index).padStart(7, "0")}`,
       metadata: { origin: "point_of_sale", status: sale.status },
       ipAddress: "192.168.10.25",
       userAgent: "Farmacia POS",
-      createdAt: sale.confirmedAt
+      createdAt: paymentRows[sale.index - 1]!.reversedAt ?? sale.confirmedAt
+    });
+  }
+  for (const purchase of purchaseRows) {
+    auditRows.push({
+      id: `audit-${purchase.id}`, entityType: "Purchase", entityId: purchase.id!,
+      action: purchase.status === "received" ? "PURCHASE_RECEIVED" : purchase.status === "draft" ? "PURCHASE_CREATED" : "PURCHASE_CANCELLED",
+      actorUserId: purchase.receivedByUserId ?? purchase.createdByUserId,
+      createdAt: purchase.receivedAt ?? purchase.cancelledAt ?? purchase.createdAt!,
+      metadata: { totalAmount: Number(purchase.totalAmount), status: purchase.status }
     });
   }
 
@@ -871,9 +986,9 @@ async function main() {
         }
       });
     }
-    await tx.user.update({ where: { email: "admin@admin.com" }, data: { fullName: staff[0]!.fullName } });
-    await tx.user.update({ where: { email: "admin@farmacia.local" }, data: { fullName: staff[1]!.fullName } });
-    await tx.user.update({ where: { email: "vendedor@farmacia.local" }, data: { fullName: staff[2]!.fullName } });
+    for (const { id, fullName, createdAt, lastLoginAt } of staff.slice(0, 3)) {
+      await tx.user.update({ where: { id }, data: { fullName, createdAt, lastLoginAt } });
+    }
 
     const baseProduct = await tx.product.findUnique({
       where: { internalCode: "MED-0001" },
@@ -881,6 +996,10 @@ async function main() {
     });
     if (baseProduct) {
       const purchaseIds = [...new Set(baseProduct.purchaseItems.map((item) => item.purchaseId))];
+      await tx.auditLog.deleteMany({ where: { OR: [
+        { action: "DEVELOPMENT_SEED_COMPLETED", entityId: staff[2]!.id },
+        { action: "PURCHASE_RECEIVED", entityId: { in: purchaseIds } }
+      ] } });
       await tx.inventoryMovement.deleteMany({ where: { productId: baseProduct.id } });
       await tx.inventoryBatch.deleteMany({ where: { productId: baseProduct.id } });
       await tx.purchaseItem.deleteMany({ where: { productId: baseProduct.id } });
@@ -910,7 +1029,7 @@ async function main() {
     for (const product of products) {
       await tx.product.update({
         where: { id: product.id },
-        data: { preferredRestockUnitId: `${product.id}-restock-unit` }
+        data: { preferredRestockUnitId: `${product.id}-${product.index < 10 ? "base" : "restock"}-unit` }
       });
     }
     await createInChunks(purchaseRows, (data) => tx.purchase.createMany({ data }));
@@ -932,7 +1051,7 @@ async function main() {
     await createInChunks(auditRows, (data) => tx.auditLog.createMany({ data }));
   }, { maxWait: 20_000, timeout: 180_000 });
 
-  const stockPlanningExecution = await runInitialStockPlanning(asOf);
+  const stockPlanningExecution = await runInitialStockPlanning(referenceTime);
 
   console.log("Realistic pharmacy seed completed:");
   console.log(`- Reference date: ${options.asOf}`);
@@ -943,22 +1062,26 @@ async function main() {
   console.log(`- Suppliers: ${supplierRows.length}`);
   console.log(`- Received purchases: ${purchaseRows.filter((purchase) => purchase.status === "received").length}`);
   console.log(`- Cash sessions: ${cashRows.length}`);
-  console.log(`- Sales: ${saleRows.length}`);
+  console.log(`- Sales: ${saleRows.length} (${TODAY_SALES} on the reference date)`);
+  console.log(`- Open tills: ${cashRows.filter(row => row.status === "open").length}`);
+  console.log(`- Active saved carts: ${pendingCartRows.filter(row => row.status === "active").length}`);
+  console.log(`- Draft orders: ${purchaseRows.filter(row => row.status === "draft").length}`);
   console.log(`- Prepared internal invoices: ${preparedInvoiceRows.length}`);
   console.log(`- Stock planning: ${stockPlanningExecution.status} (${stockPlanningExecution.id})`);
   console.log("- Development credentials keep the password: admin");
 }
 
-async function runInitialStockPlanning(asOf: Date) {
-  const calculationStartedAt = atHour(asOf, 12, 0);
-  const scheduledFor = atHour(asOf, 6, 0);
-  const service = new StockPlanningExecutionService(
-    new StockPlanningExecutionRepository(),
-    () => calculationStartedAt,
-    new ForecastService()
-  );
-
-  return service.runScheduled(scheduledFor);
+async function runInitialStockPlanning(calculationStartedAt: Date) {
+  const repository = new StockPlanningExecutionRepository();
+  const configuration = await repository.getCurrentConfiguration();
+  if (!configuration) throw new Error("Missing stock planning configuration.");
+  const scheduledFor = latestScheduledAt(configuration, calculationStartedAt)!;
+  const service = new StockPlanningExecutionService(repository, () => calculationStartedAt, new ForecastService());
+  await service.reconstructPreviousSnapshotIfMissing();
+  await service.captureDailySnapshot();
+  const execution = await service.runScheduled(scheduledFor);
+  if (execution.warnings.length) throw new Error(execution.warnings.join("\n"));
+  return execution;
 }
 
 function family(
@@ -1080,7 +1203,7 @@ async function buildStaff(passwordHash: string, roleByName: Map<string, string>,
     createdAt: addDays(asOf, -800)
   }));
   for (let index = 3; index < USER_COUNT; index += 1) {
-    const status = "active" as const;
+    const status = index === 5 ? "inactive" : index === 6 ? "blocked" : "active";
     const roleName = "seller" as const;
     const fullName = staffName(index);
     staff.push({
@@ -1122,7 +1245,7 @@ function requireUnit(unitByAbbreviation: Map<string, { id: string; name: string;
 }
 
 function parseArguments(args: string[]) {
-  const asOf = readArgument(args, "--as-of") ?? new Date().toISOString().slice(0, 10);
+  const asOf = readArgument(args, "--as-of") ?? businessDate(new Date()).toISOString().slice(0, 10);
   const seedText = readArgument(args, "--seed") ?? asOf.replaceAll("-", "");
   const seed = Number(seedText);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || dateOnly(asOf).toISOString().slice(0, 10) !== asOf) throw new Error("--as-of must use YYYY-MM-DD.");
@@ -1178,7 +1301,7 @@ function addMinutes(value: Date, minutes: number) {
 
 function atHour(value: Date, hour: number, minute: number) {
   const result = dateOnly(value);
-  result.setUTCHours(hour, minute, 0, 0);
+  result.setUTCHours(hour + 4, minute, 0, 0); // La Paz, UTC-4
   return result;
 }
 

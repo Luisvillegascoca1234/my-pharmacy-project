@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import bcrypt from "bcryptjs";
 import "../src/config/env.js";
 import { prisma } from "../src/infrastructure/prisma/prisma.client.js";
@@ -171,8 +172,8 @@ const pharmacyUnits = [
   }
 ];
 
-async function main() {
-  await resetDatabase();
+export async function seedBase(reset: boolean) {
+  if (reset) await resetDatabase();
 
   const roles = await synchronizeInstitutionalRoles(prisma.role);
 
@@ -323,8 +324,10 @@ async function seedOperationalPharmacy(input: {
   const expirationDate = new Date(Date.UTC(new Date().getUTCFullYear() + 2, 11, 31));
 
   await prisma.$transaction(async (tx) => {
-    await tx.stockPlanningConfiguration.create({
-      data: {
+    await tx.stockPlanningConfiguration.upsert({
+      where: { version: 1 },
+      update: {},
+      create: {
         version: 1,
         createdByUserId: input.superadminUserId
       }
@@ -465,9 +468,9 @@ async function seedOperationalPharmacy(input: {
   });
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-}).finally(async () => {
-  await prisma.$disconnect();
-});
+if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
+  seedBase(true).catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  }).finally(() => prisma.$disconnect());
+}

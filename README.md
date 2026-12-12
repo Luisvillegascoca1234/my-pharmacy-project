@@ -30,10 +30,10 @@ pnpm dev
 2. Espera hasta que la base de datos acepte conexiones.
 3. Genera el cliente de Prisma.
 4. Aplica las migraciones pendientes.
-5. Ejecuta el seed operativo de desarrollo.
+5. Si la base está vacía, carga la farmacia de demostración con actividad de hoy.
 6. Levanta backend, aplicación web y documentación.
 
-> **Advertencia:** el seed operativo reinicia los datos transaccionales de desarrollo. No ejecutes `pnpm dev`, `pnpm dev:prepare` ni el seed contra una base con información que necesites conservar.
+Los siguientes arranques conservan las operaciones. Para volver a la fecha de hoy en una demo antigua, consulta [Renovar la demostración](#renovar-la-demostración).
 
 ## Direcciones locales
 
@@ -59,9 +59,9 @@ Todos usan la contraseña `admin`.
 
 | Comando | Uso |
 | --- | --- |
-| `pnpm dev` | Prepara la base, ejecuta el seed operativo y levanta todo el proyecto. |
+| `pnpm dev` | Prepara la base y levanta todo el proyecto. |
 | `pnpm dev:services` | Levanta únicamente PostgreSQL y espera a que esté disponible. |
-| `pnpm dev:prepare` | Genera Prisma, aplica migraciones y ejecuta el seed operativo. |
+| `pnpm dev:prepare` | Genera Prisma, aplica migraciones y carga la demo solo en una base vacía. |
 | `pnpm dev:apps` | Levanta backend, aplicación web y documentación sin preparar la base. |
 | `pnpm --filter @pharmacy-pos/backend seed:stock-planning-prediction -- --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260723` | Agrega historia sintética persistente para probar el motor predictivo. |
 | `pnpm --filter @pharmacy-pos/backend db:reset:prediction -- --confirm-reset --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260723` | Reconstruye toda la base y la deja preparada para probar predicción y análisis. |
@@ -76,60 +76,35 @@ docker compose stop postgres
 
 ## Seeds y datos simulados
 
-### Seed operativo de desarrollo
+### Recorrido de demostración
 
-Con PostgreSQL activo y las migraciones aplicadas:
+Ingresa como **Superadmin** con `admin@admin.com` y la contraseña `admin`. La farmacia tiene dos años de actividad, 10.000 ventas, 250 productos, 14 proveedores y siete usuarios. Los tres accesos de desarrollo ya tienen caja abierta y ventas guardadas. La fecha de referencia se toma de La Paz.
 
-```powershell
-pnpm --filter @pharmacy-pos/backend prisma:seed
-```
+| Pantalla | Qué puedes hacer |
+| --- | --- |
+| Caja, Nueva venta y Ventas guardadas | Retoma una venta propia, agrega artículos y cobra. En Supervisar ventas puedes consultar los pedidos del equipo. |
+| Historial de ventas y Comprobantes | Busca `VTA-0010000` para preparar un comprobante o anular la venta. `VTA-0009999` ya tiene comprobante interno. No se emite una factura fiscal. |
+| Devoluciones | Busca `VTA-0009991`. Pertenece a una caja cerrada y admite devolución. |
+| Alertas, Existencias y Movimientos | Revisa agotados, saldos bajos, vencimientos próximos y vencidos. Consulta el ajuste de `PRD-0020` o corrige el saldo de un lote vigente. |
+| Compras y Proveedores | Hay siete borradores con cantidades, costos y lotes. La recepción de `PRD-0242` sigue intacta y puede anularse. |
+| Predicción y reposición | Busca `PRD-0001` para preparar una compra, `PRD-0020` para revisar el mínimo sin ventas recientes y `PRD-0028` para ver existencias suficientes. `PRD-0002` tiene un pedido en borrador. |
+| Reportes y Exportar datos | Consulta las 12 operaciones del día de carga, incluidas anulaciones y una devolución. Compara el último mes con el anterior o descarga los datos. |
+| Usuarios, Roles y permisos y Auditoría | Consulta usuarios activos, inactivos y bloqueados, compara permisos y revisa las operaciones registradas. |
 
-Este seed reinicia los datos operativos generales y crea:
+### Renovar la demostración
 
-- los roles institucionales `superadmin`, `admin` y `seller`;
-- los tres usuarios de desarrollo;
-- unidades y presentaciones farmacéuticas;
-- una categoría de analgésicos y antipiréticos;
-- un proveedor ficticio;
-- Paracetamol 500 mg;
-- una compra recibida;
-- un lote vigente con 100 unidades;
-- el movimiento de ingreso y su evidencia de auditoría.
-
-Para regenerar Prisma, migrar y ejecutar ese seed en una sola operación:
+**Este comando reemplaza los datos de la base configurada.** Úsalo solo en una base de demostración con las migraciones aplicadas. Detén primero las aplicaciones para evitar que el cálculo automático interfiera con la carga.
 
 ```powershell
-pnpm dev:prepare
+pnpm --filter @pharmacy-pos/backend seed:realistic
+pnpm dev:apps
 ```
 
-### Seed operativo realista
+Para repetir una distribución concreta, agrega `-- --as-of=2026-12-12 --seed=20260826` al primer comando. Los filtros de hoy corresponden al día real del equipo. Tras una reconstrucción, vuelve a iniciar sesión.
 
-Cuando necesites presentar el sistema con una farmacia que ya tiene historia operativa, ejecuta:
+### Seed operativo mínimo
 
-```powershell
-pnpm --filter @pharmacy-pos/backend seed:realistic -- --as-of=$(Get-Date -Format yyyy-MM-dd) --seed=20260826
-```
-
-> **Advertencia:** este comando reconstruye primero los datos operativos. Úsalo solamente en desarrollo o sobre una base aislada de pruebas.
-
-La carga es determinista y crea un escenario proporcional de una farmacia de una sola sucursal:
-
-- 5 usuarios activos: 1 superadministrador, 1 administrador y 3 vendedores;
-- 100 perfiles de compradores identificados, además de operaciones para consumidor final;
-- 15 categorías, 14 proveedores y 250 productos farmacéuticos;
-- dos años de turnos de caja y actividad comercial;
-- compras recibidas, en borrador y canceladas;
-- tres ciclos de reposición con lotes, vencimientos y costos variables;
-- 10.000 ventas en efectivo distribuidas durante dos años, con consumos FEFO;
-- anulaciones operativas, devoluciones totales y reversas al lote original;
-- facturas preparadas internas, separadas de la facturación fiscal SIAT;
-- productos agotados, con stock bajo y lotes próximos a vencer;
-- carritos activos, vencidos, descartados y convertidos;
-- cierres de caja conformes y diferencias menores de arqueo;
-- un cálculo inicial de planificación con pronósticos y recomendaciones para todos los productos activos;
-- evidencia de auditoría para operaciones representativas.
-
-La fecha `--as-of` permite mover todo el escenario a la fecha de la presentación. La opción `--seed` conserva exactamente la misma distribución de ventas, importes, productos y turnos entre ejecuciones.
+El comando `pnpm --filter @pharmacy-pos/backend prisma:seed` también reemplaza los datos. Deja los tres accesos, el catálogo básico y un lote de 100 unidades de paracetamol para trabajar con una farmacia sin historial de ventas.
 
 ### Seed persistente para predicción y análisis
 
@@ -184,7 +159,7 @@ El comando `db:reset:prediction`:
 
 La bandera `--confirm-reset` es obligatoria porque la operación es destructiva. El comando está bloqueado cuando `NODE_ENV=production`.
 
-> Después de preparar la base predictiva usa `pnpm dev:apps`, no `pnpm dev`: el segundo volvería a ejecutar el seed operativo general y alteraría la historia recién cargada.
+Con la base preparada basta iniciar las aplicaciones con `pnpm dev:apps`.
 
 ### Comparación de pronósticos sin base de datos
 
@@ -220,24 +195,9 @@ Los escenarios cubren demanda estable, semanal, intermitente, creciente, sin dem
 
 ## Probar la planificación y la predicción
 
-### Flujo disponible con el seed operativo
+### Consultar la reposición
 
-1. Ejecuta `pnpm dev`.
-2. Ingresa como `admin@admin.com`.
-3. Abre <http://localhost:5173/stock-planning>.
-4. Revisa el producto sembrado y su referencia de reposición.
-5. En **Administración y análisis**, usa **Recalcular ahora** para solicitar una ejecución manual.
-
-Este recorrido prueba correctamente:
-
-- arranque en frío;
-- captura diaria de inventario;
-- referencia configurada según stock mínimo y stock utilizable;
-- gobierno del motor;
-- ejecución manual e historial;
-- recomendación consultiva sin modificación automática del inventario.
-
-No debe interpretarse como una predicción estadística: el seed operativo no aporta las 12 semanas mínimas de historia comercial. El producto aparece en **Revisar** con el motivo **Historial insuficiente**. El mínimo configurado sirve de referencia.
+Abre <http://localhost:5173/stock-planning> como Superadmin. La demo incluye el cálculo inicial y el registro de lotes. Después de una venta o un ajuste, selecciona **Administración y análisis → Recalcular ahora** para actualizar la recomendación. Si usaste el seed mínimo, verás **Revisar** por historial insuficiente.
 
 ### Predicción operativa con historia
 
@@ -268,7 +228,7 @@ Después de iniciar el entorno con `pnpm dev` o con el recorrido predictivo `db:
 
 Abre <http://localhost:5173/reports>.
 
-Con el seed operativo puedes revisar inmediatamente:
+En la demostración puedes consultar las ventas diarias y los siguientes datos de inventario.
 
 - valuación del inventario disponible por producto y lote;
 - productos próximos a vencer;
@@ -287,7 +247,7 @@ La aplicación ofrece:
 - serie temporal de planificación en Parquet;
 - resultados predictivos en Parquet.
 
-Las exportaciones CSV usan UTF-8, separador de punto y coma y fechas ISO. Después de ejecutar el seed predictivo y **Recalcular ahora**, las descargas Parquet permiten analizar la serie temporal y los resultados calculados por el motor.
+Las exportaciones CSV usan UTF-8, separador de punto y coma y fechas ISO. Una vez calculada la reposición, las descargas Parquet permiten analizar la serie temporal y los resultados calculados por el motor.
 
 ### Auditoría
 
@@ -301,7 +261,7 @@ Si no deseas usar el flujo completo:
 pnpm dev:services
 pnpm --filter @pharmacy-pos/backend prisma:generate
 pnpm --filter @pharmacy-pos/backend prisma:migrate
-pnpm --filter @pharmacy-pos/backend prisma:seed
+pnpm --filter @pharmacy-pos/backend seed:dev
 pnpm dev:apps
 ```
 
@@ -332,15 +292,9 @@ Detén el PostgreSQL local que usa ese puerto o cambia el mapeo de Docker y `DAT
 
 Abre Docker Desktop y espera a que el motor esté listo antes de ejecutar `pnpm dev`.
 
-### La base quedó en un estado inesperado
+### Usar otra base local
 
-Si no necesitas conservar sus datos, vuelve a ejecutar:
-
-```powershell
-pnpm dev:prepare
-```
-
-Recuerda que este comando aplica migraciones y reinicia los datos operativos mediante el seed.
+Define `DATABASE_URL` en `backend/.env` para que el servidor y Prisma usen la misma base. Una variable de sesión de PowerShell tiene prioridad. Reinicia el backend después de cambiar la conexión.
 
 ### El producto aparece en «Revisar» por historial insuficiente
 

@@ -1,6 +1,8 @@
 $ErrorActionPreference = "Stop"
 
-if (-not $env:DATABASE_URL) {
+$backendEnv = Join-Path $PSScriptRoot "../backend/.env"
+$hasLocalDatabase = (Test-Path -LiteralPath $backendEnv) -and (Select-String -LiteralPath $backendEnv -Pattern '^\s*DATABASE_URL\s*=' -Quiet)
+if (-not $env:DATABASE_URL -and -not $hasLocalDatabase) {
   $env:DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/pharmacy_pos?schema=public"
 }
 
@@ -26,4 +28,4 @@ function Invoke-DevStep {
 
 Invoke-DevStep @("pnpm", "--filter", "@pharmacy-pos/backend", "prisma:generate")
 Invoke-DevStep @("pnpm", "--filter", "@pharmacy-pos/backend", "prisma:migrate")
-Invoke-DevStep @("pnpm", "--filter", "@pharmacy-pos/backend", "prisma:seed")
+Invoke-DevStep @("pnpm", "--filter", "@pharmacy-pos/backend", "seed:dev")

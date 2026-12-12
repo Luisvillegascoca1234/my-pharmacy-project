@@ -138,7 +138,7 @@ SHOWCASE_IMAGE_TAG="$SHOWCASE_IMAGE_TAG" docker compose --env-file deploy/.env -
 SHOWCASE_IMAGE_TAG="$SHOWCASE_IMAGE_TAG" docker compose --env-file deploy/.env -f deploy/compose.yml --profile init run --rm seed-realistic
 ```
 
-Cada comando debe finalizar con código cero. `seed-realistic` carga dos años de operación farmacéutica reproducible con `--as-of=2026-08-27` y `--seed=20260826` y, antes de terminar, ejecuta el cálculo inicial de planificación sobre esa historia. Al abrir **Qué comprar**, los pronósticos y sus detalles ya deben estar disponibles; **Recalcular ahora** queda reservado para actualizaciones posteriores.
+Cada comando debe finalizar con código cero. El escenario de `seed-realistic` termina en la fecha local de La Paz y usa la semilla `20260826`. Carga dos años de operaciones y calcula la reposición inicial. Al abrir **Predicción y reposición** ya se pueden consultar las recomendaciones.
 
 No volver a ejecutar `seed-operational` en una base que se quiera conservar: su comportamiento es destructivo.
 
