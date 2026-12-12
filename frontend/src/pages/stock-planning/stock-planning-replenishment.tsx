@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { StockPlanningProduct } from "@/modules/stock-planning";
 import { decisionLabels, purchaseDecision, quantity, type Decision } from "./purchase-decision";
+import { SalesComparison } from "./stock-planning-charts";
 
 const states = [
   { id: "buy", icon: ShoppingCart, color: "text-red-700 dark:text-red-300" },
@@ -63,27 +64,27 @@ export function ReplenishmentTable({ products, outdated, initialSearch, onAnalyz
         </NativeSelect>
         <Button variant="ghost" type="button" onClick={() => { setSearch(""); setSupplier(""); setFilter(null); }}>Ver todos</Button>
       </div>
-      <div>
-        <div className="hidden grid-cols-[2fr_1fr_1fr_1.3fr_2.5rem] gap-4 border-b px-2 pb-3 text-xs font-medium text-muted-foreground md:grid">
-          <span>Medicamento</span><span>Disponibles útiles</span><span>Venta prevista</span><span>Decisión</span>
+      <div className="@container">
+        <div className="hidden grid-cols-[1.8fr_0.65fr_minmax(15rem,1.45fr)_1.3fr_2.25rem] gap-5 border-b px-2 pb-3 text-xs font-medium text-muted-foreground @4xl:grid">
+          <span>Medicamento</span><span>Disponibles útiles</span><span>Ventas anteriores y previstas</span><span>Decisión</span>
         </div>
         {!visible.length && <p className="py-6 text-center text-sm">Sin coincidencias. Prueba con otro filtro.</p>}
-        {visible.map(({ product, decision, order, shortage, forecast, reasons }) => {
+        {visible.map(({ product, decision, order, shortage, reasons }) => {
           const unit = product.baseUnitAbbreviation;
           const { icon: Icon, color } = states.find(item => item.id === decision)!;
           return (
-            <div key={product.productId} className="grid grid-cols-[1fr_auto] items-center gap-2 border-b px-2 py-3 text-sm last:border-0 hover:bg-muted/30 md:gap-4">
-              <button type="button" className="grid min-w-0 grid-cols-2 items-center gap-3 text-left md:grid-cols-[2fr_1fr_1fr_1.3fr] md:gap-4" onClick={() => onAnalyze(product)}>
-                <span className="col-span-2 grid min-w-0 gap-1 md:col-span-1">
+            <div key={product.productId} className="grid grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-2 border-b px-2 py-3 text-sm last:border-0 hover:bg-muted/30 @4xl:gap-5">
+              <button type="button" className="grid min-w-0 items-center gap-3 text-left @4xl:grid-cols-[1.8fr_0.65fr_minmax(15rem,1.45fr)_1.3fr] @4xl:gap-5" onClick={() => onAnalyze(product)}>
+                <span className="grid min-w-0 gap-1">
                   <span className="font-medium">{product.commercialName}</span>
                   <span className="text-xs text-muted-foreground">{product.internalCode} · {product.supplierName}</span>
                 </span>
-                <span className="tabular-nums"><span className="block text-xs text-muted-foreground md:hidden">Disponibles útiles</span>{quantity(product.usableStock)} {unit}</span>
-                <span className="tabular-nums"><span className="block text-xs text-muted-foreground md:hidden">Venta prevista</span>
-                  {forecast ? quantity(forecast.centralDemand) + " " + unit : "Sin estimación"}
-                  <span className="block text-xs text-muted-foreground">{product.forecast?.points.length || product.coverage.days} días</span>
+                <span className="tabular-nums"><span className="text-xs text-muted-foreground @4xl:hidden">Disponibles útiles · </span>{quantity(product.usableStock)} {unit}</span>
+                <span className="grid min-w-0 gap-1.5">
+                  <span className="text-xs text-muted-foreground @4xl:hidden">Ventas anteriores y previstas</span>
+                  <SalesComparison product={product} />
                 </span>
-                <span className="col-span-2 grid gap-1 md:col-span-1">
+                <span className="grid gap-1">
                   <span className={"flex items-center gap-2 font-medium " + color}>
                     <Icon aria-hidden="true" className="size-4 shrink-0" />
                     {decisionLabels[decision]}{decision === "buy" ? " " + quantity(order) + " " + unit : ""}

@@ -15,13 +15,19 @@ En **Predicción y reposición** busca el medicamento o el proveedor. Elige un g
 
 Una sugerencia no reserva existencias, genera movimientos ni confirma pedidos. El Administrador y el Superadministrador pueden consultar la lista y cambiar el criterio de compra por producto.
 
+## Cómo leer las barras de ventas
+
+La barra gris muestra las ventas netas registradas y la verde muestra las previstas. Si el periodo es de 15 días, se comparan los 15 días previos al cálculo con los 15 siguientes. Cada medicamento tiene su propia escala. Para comparar medicamentos distintos, fíjate en las cantidades y sus unidades.
+
+**Sin comparar** indica que faltan datos o hubo días sin existencias en el periodo anterior. Al abrir el medicamento puedes consultar el desglose por fechas.
+
 ## Del faltante a la caja del proveedor
 
 Supón que tienes 26 tabletas útiles y el mínimo es de 32. Faltan 6 tabletas. Si el proveedor entrega una caja de 100, al recibirla tendrías 126, es decir, 94 por encima del mínimo. Si además no se prevén ventas, conviene revisar el mínimo, los lotes y la posibilidad de conseguir una presentación menor.
 
 El detalle distingue tres cantidades.
 
-1. **Venta prevista** estima las unidades que podrían venderse en el periodo del producto. La gráfica muestra hasta cuatro semanas recientes y cuatro futuras. Un asterisco señala días sin disponibilidad.
+1. **Venta prevista** estima las unidades que podrían venderse en todo el periodo del producto. La gráfica agrupa las ventas por semanas o por intervalos más largos para periodos extensos. Un asterisco señala días sin disponibilidad.
 2. **Meta** toma la mayor cantidad entre el mínimo y las ventas previstas con una reserva por variación de ventas. Una mayor criticidad aumenta la protección frente a faltantes.
 3. **Faltante** es lo que falta para alcanzar la meta al descontar las existencias útiles. Para preparar un pedido se completan presentaciones enteras. Si el pedido cubre al menos el doble del faltante, el producto pasa a revisión.
 
@@ -30,6 +36,8 @@ El sistema proyecta la dispensación por FEFO, empezando por el lote que vence a
 ## Cómo interpretar la estimación
 
 El sistema compara el promedio de los últimos 28 días con las ventas habituales de cada día de la semana durante esas cuatro semanas. Elige el método que mejor anticipó las cantidades de periodos anteriores de igual duración. Si empatan, mantiene el promedio.
+
+**Confianza baja** puede significar que las cantidades previstas se alejaron mucho de las ventas reales. Por ejemplo, una diferencia media de 3 tabletas es considerable si se venden unas 4 por periodo. La misma diferencia pesa poco cuando se venden 100. Revisa cuántos días hubo ventas y si el saldo útil ya cubre la meta antes de pedir.
 
 Un día con existencias y sin ventas cuenta como cero. Un día completo sin existencias se excluye porque no permite saber cuánto se habría vendido. Con historial insuficiente se usa el mínimo como referencia. Si no se observa demanda, revisa el mínimo antes de pedir.
 

@@ -226,6 +226,7 @@ function toStockPlanningProduct(
         historyDays: forecast.historyDays,
         demandDays: forecast.demandDays,
         censoredDays: forecast.censoredDays,
+        previousPeriod: forecast.previousPeriod,
         centralDemand: forecast.forecastPoints.reduce((sum, point) => sum + point.central.toNumber(), 0),
         lower80: forecast.forecastPoints.reduce((sum, point) => sum + point.lower80.toNumber(), 0),
         upper80: forecast.forecastPoints.reduce((sum, point) => sum + point.upper80.toNumber(), 0),

@@ -59,6 +59,7 @@ const stockPlanningProductInclude = {
       }
     },
     select: {
+      id: true,
       executionId: true,
       maturity: true,
       confidence: true,
@@ -88,6 +89,28 @@ const stockPlanningProductInclude = {
   }
 } satisfies Prisma.ProductInclude;
 
+// Compare equal windows from the same run. A stockout or missing day
+// makes the historical total incomplete, so omit it rather than showing zero.
+async function loadPreviousPeriods(ids: string[]) {
+  const periods = new Map<string, { netDemand: number; sellingDays: number }>();
+  if (!ids.length) return periods;
+  const totals = await prisma.$queryRaw<Array<{ id: string; netDemand: Prisma.Decimal; sellingDays: number }>>`
+    SELECT f.id, SUM(d."netDemand") AS "netDemand",
+           (COUNT(*) FILTER (WHERE d."netDemand" > 0))::int AS "sellingDays"
+    FROM "StockPlanningForecast" f
+    JOIN "StockPlanningDemandPoint" d ON d."forecastId" = f.id
+      AND d."localDate" > f."historyEndDate" - f."forecastDays"
+      AND d."localDate" <= f."historyEndDate"
+    WHERE f.id IN (${Prisma.join(ids)}) AND NOT d.censored
+    GROUP BY f.id, f."forecastDays"
+    HAVING COUNT(*) = f."forecastDays"
+  `;
+  for (const { id, netDemand, sellingDays } of totals) {
+    periods.set(id, { netDemand: netDemand.toNumber(), sellingDays });
+  }
+  return periods;
+}
+
 export class StockPlanningRepository {
   async listActiveProducts(filters: StockPlanningFilters, _businessDate: Date): Promise<StockPlanningProductRecord[]> {
     const normalizedSearch = filters.search?.trim();
@@ -113,7 +136,8 @@ export class StockPlanningRepository {
     if (products.length === 0) return [];
 
     const productIds = products.map((product) => product.id);
-    const [drafts, reliableCosts] = await Promise.all([
+    const [previousPeriods, drafts, reliableCosts] = await Promise.all([
+      loadPreviousPeriods(products.flatMap(product => product.stockPlanningForecasts.map(forecast => forecast.id))),
       prisma.purchaseItem.groupBy({
         by: ["productId", "purchaseId"],
         where: {
@@ -162,6 +186,10 @@ export class StockPlanningRepository {
       const draft = draftsByProduct.get(product.id);
       return {
         ...product,
+        stockPlanningForecasts: product.stockPlanningForecasts.map(forecast => ({
+          ...forecast,
+          previousPeriod: previousPeriods.get(forecast.id)
+        })),
         purchaseContext: {
           draftQuantity: draft?.quantity ?? new Prisma.Decimal(0),
           draftCount: draft?.purchaseCount ?? 0,

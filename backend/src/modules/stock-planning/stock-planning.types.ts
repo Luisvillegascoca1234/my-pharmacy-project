@@ -39,6 +39,7 @@ export type StockPlanningProductRecord = Product & {
     historyDays: number;
     demandDays: number;
     censoredDays: number;
+    previousPeriod?: { netDemand: number; sellingDays: number };
     parameters: Prisma.JsonValue;
     metrics: Prisma.JsonValue;
     fingerprint: string;

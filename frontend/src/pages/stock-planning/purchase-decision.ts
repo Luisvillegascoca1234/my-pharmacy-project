@@ -5,6 +5,18 @@ export type Decision = keyof typeof decisionLabels;
 const formatter = new Intl.NumberFormat("es-BO", { maximumFractionDigits: 2 });
 export const quantity = (value: number) => value > 0 && value < 0.01 ? "< 0,01" : formatter.format(value);
 
+function confidenceReason(product: StockPlanningProduct) {
+  const forecast = product.forecast;
+  if (product.warnings.includes("high_censorship")) return "Faltaron existencias muchos días. Revisa las ventas antes de pedir.";
+  if (product.warnings.includes("limited_evidence")) return "Hay pocos días con ventas para estimar la demanda.";
+  if (forecast && forecast.metrics.evaluatedPoints < 2) return "Hay pocos periodos anteriores para comparar las ventas.";
+  if (forecast?.engineVersion === "four-week-forecast-v2" && product.maturity === "operational") {
+    const error = quantity(forecast.metrics.meanAbsoluteError);
+    return `Confianza baja. La previsión se desvió en promedio ${error} ${product.baseUnitAbbreviation} por periodo.`;
+  }
+  return "Confianza baja. Revisa las ventas recientes antes de pedir.";
+}
+
 export function purchaseDecision(product: StockPlanningProduct, outdated = false) {
   const { result, usableStock, minimumStock } = product;
   const forecast = result.kind === "demand_forecast" ? result : null;
@@ -25,7 +37,7 @@ export function purchaseDecision(product: StockPlanningProduct, outdated = false
   else if (hypothetical) reasons.push("Sin ventas observadas. La presentación solo ilustra cómo cubrir el mínimo.");
   else if (forecast.centralDemand === 0) reasons.push("No se prevén ventas en este periodo. Revisa el mínimo.");
   else if (product.confidence === "low" || product.confidence === "none" || product.maturity === "low_confidence")
-    reasons.push("La estimación es incierta. Revisa las ventas recientes.");
+    reasons.push(confidenceReason(product));
   if (shortage > 0 && pack && excess >= shortage) reasons.push("La presentación habitual cubre al menos el doble del faltante.");
   if (shortage > 0 && order <= 0 && reasons.length === 0) reasons.push("Confirma la cantidad a reponer.");
   const decision: Decision = reasons.length ? "review" : shortage > 0 ? "buy" : "enough";

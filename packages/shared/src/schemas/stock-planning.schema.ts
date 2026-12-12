@@ -74,6 +74,10 @@ export const StockPlanningForecastSchema = z.object({
   historyDays: z.number().int().nonnegative(),
   demandDays: z.number().int().nonnegative(),
   censoredDays: z.number().int().nonnegative(),
+  previousPeriod: z.object({
+    netDemand: z.number().nonnegative(),
+    sellingDays: z.number().int().nonnegative()
+  }).optional(),
   centralDemand: z.number().min(0),
   lower80: z.number().min(0),
   upper80: z.number().min(0),

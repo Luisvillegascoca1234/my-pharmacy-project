@@ -28,6 +28,8 @@ export function StockPlanningDetail({ product, outdated, data, open, status, onO
   const unit = product.baseUnitAbbreviation;
   const amount = (value: number) => quantity(value) + " " + unit;
   const days = product.forecast?.points.length || product.coverage.days;
+  const previous = product.forecast?.previousPeriod;
+  const comparisons = product.forecast?.metrics.evaluatedPoints ?? 0;
   const expiry = product.expiryRiskStock ?? 0;
   const excluded = product.unusableStock ?? 0;
   const draft = (product.draftPurchaseCount ?? 0) > 0;
@@ -58,12 +60,22 @@ export function StockPlanningDetail({ product, outdated, data, open, status, onO
         </section>
         <dl className="grid gap-2 text-sm">
           {[
-            ["Venta prevista en " + days + " días", forecast ? amount(forecast.centralDemand) : "Sin estimación"],
+            ...(previous ? [[days === 1 ? "Venta del día anterior" : "Venta registrada en los " + days + " días previos", amount(previous.netDemand)]] : []),
+            [days === 1 ? "Venta prevista para el próximo día" : "Venta prevista en " + days + " días", forecast ? amount(forecast.centralDemand) : "Sin estimación"],
             ["Mínimo configurado", amount(product.minimumStock)],
             ...(forecast && forecast.safetyStock > 0 ? [["Reserva por variación de ventas", amount(forecast.safetyStock)]] : []),
             ["Existencias útiles", amount(product.usableStock)]
           ].map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt>{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
         </dl>
+        {forecast && !previous && <p className="text-sm text-muted-foreground">
+          Faltan días con datos o con existencias para comparar ambos periodos completos.
+        </p>}
+        {previous && days > 1 && <p className="text-sm text-muted-foreground">
+          {previous.sellingDays === 0 ? "No hubo ventas netas en el periodo anterior." :
+            `Hubo ventas netas en ${previous.sellingDays} de los ${days} días anteriores.`}
+          {product.confidence === "low" && comparisons >= 2 && product.forecast?.engineVersion === "four-week-forecast-v2" &&
+            ` Se comparó la previsión con las ventas reales de ${comparisons} periodos. Cuando se vende poco, incluso una diferencia pequeña puede reducir la confianza.`}
+        </p>}
         {(expiry > 0 || excluded > 0) && <p className="text-sm">
           De {amount(product.usableStock + expiry + excluded)} registradas, se excluyen {amount(expiry)} por riesgo de vencimiento y {amount(excluded)} por estar vencidas o fuera de uso.
         </p>}
