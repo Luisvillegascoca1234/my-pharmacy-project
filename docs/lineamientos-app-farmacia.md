@@ -20,11 +20,11 @@ Solo se puede anular directamente una recepción si cada partida conserva su can
 
 ## Dispensación y caja
 
-Cada operador puede tener una caja abierta. Un carrito pendiente no reserva existencias ni fija precios. Al cobrar se verifica la disponibilidad, se registra el pago en efectivo y se emite el comprobante interno. Reintentar un mismo cobro no debe duplicar la venta.
+Cada operador puede tener una caja abierta. Un carrito pendiente vence a los tres días de su creación. No reserva existencias ni fija precios. Al cobrar se verifica la disponibilidad, se registra el pago en efectivo y se emite el comprobante interno. Reintentar un mismo cobro no debe duplicar la venta.
 
 Se dispensa primero el lote habilitado que vence antes (FEFO). A igual vencimiento se prioriza la entrada más antigua. Se excluyen lotes vencidos, bloqueados, anulados o agotados. Una venta puede consumir varias partidas. Si falta mercadería, se rechaza la operación completa.
 
-En el arqueo se cuenta el importe de la venta descontando el cambio. El cierre registra el efectivo contado, cualquier diferencia y quién abrió y cerró la caja. Una sesión cerrada no se reabre.
+Cada venta suma a caja su total, que corresponde al efectivo recibido menos el cambio. El cierre registra el efectivo contado, cualquier diferencia y quién abrió y cerró la caja. El Administrador y el Superadministrador pueden cerrar cajas de otros operadores y descartar carritos activos o vencidos. Una sesión cerrada no se reabre.
 
 | Situación | Tratamiento |
 | --- | --- |

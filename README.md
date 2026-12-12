@@ -191,6 +191,7 @@ La bandera `--confirm-reset` es obligatoria porque la operación es destructiva.
 El proyecto también dispone de un generador no persistente para inspeccionar los patrones de demanda como JSON:
 
 ```powershell
+New-Item -ItemType Directory -Force -Path .scratch | Out-Null
 pnpm --filter @pharmacy-pos/backend synthetic:stock-planning --profile=small --seed=20260723 --replace --output=../.scratch/stock-planning-small.json
 ```
 
